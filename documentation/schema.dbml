@@ -137,6 +137,7 @@ Table health_notes {
   note_id      int       [pk, increment]
   user_id      int       [not null, ref: > users.user_id]
   caregiver_id int       [not null, ref: > caregivers.caregiver_id]
+  anomaly_id   int       [ref: > anomalies.anomaly_id, note: "Optional alert this note documents"]
   note_text    text      [not null]
   created_at   timestamp [default: `now()`]
 }

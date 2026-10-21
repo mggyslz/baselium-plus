@@ -41,6 +41,13 @@ describe("api.request", () => {
     expect(url).toContain("/api/health-notes?user_id=42");
   });
 
+  it("links a health note to an alert when supplied", async () => {
+    mockFetch(201, { note_id: 9 });
+    await api.createHealthNote("t", 42, "Called family", 7);
+    const init = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
+    expect(String(init.body)).toContain('"anomaly_id":7');
+  });
+
   it("loads audit logs with administrator credentials", async () => {
     mockFetch(200, []);
     await api.adminAuditLogs("admin-token");

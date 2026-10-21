@@ -76,7 +76,7 @@ Docs now follow the proposal (D18–D20). Open work to make the code and evidenc
 - [ ] Availability test: automated health checks at fixed intervals for ≥7 continuous days (target 99.9%).
 - [ ] Sync protocol: add `check_ins.checkin_date` + unique (user_id, checkin_date), `synced_at`; last-write-wins with
       server receipt tiebreaker; replace device timestamps >24h ahead of server time; lock edits after 11:59 PM local.
-- [ ] Add `health_notes.anomaly_id` (note linked to an alert, per proposal ERD) or update the proposal ERD.
+- [x] Add `health_notes.anomaly_id` (note linked to an alert, per proposal ERD).
 - [ ] Decide assignment authority: Admin-only (proposal) vs. caregiver self-assign (`POST /api/caregiver/assign`).
 - [ ] Smartwatch conceptual prototype (non-functional, high-fidelity) or keep as a stated limitation.
 - [ ] Adjust escalation plan wording: daily reminders are device-local in the proposal, not server-side.
@@ -155,3 +155,83 @@ accessible experience before adding broad new backend modules:
 - [x] Audit log the viewing of audit logs by admins (see D15)
 - [x] Log failed notification delivery attempts to a table (not just silent retry),
       so the 5-minute alert SLA can be demonstrated with real data during the defense
+
+## End-to-end audit remediation (2026-10-21)
+
+> Audit outcome: suitable as a local demonstration/prototype, but **not yet deployable
+> with real user data**. Complete the P0 items before any external pilot or production
+> deployment. See `EVALUATION.md` for the proposal-evaluation evidence still required.
+
+### P0 — privacy, authorization, and data integrity blockers
+
+- [ ] Remove unrestricted caregiver discovery of elder records. `GET /api/caregiver/elders`
+      must not expose every active elder's name, gender, contact number, or status to an
+      unassigned caregiver.
+- [ ] Replace caregiver self-assignment (`POST /api/caregiver/assign`) with an
+      admin-controlled assignment flow, or a documented consent/invitation flow that verifies
+      the caregiver is authorized for that elder. Ensure a caregiver cannot use assignment to
+      obtain records, reports, or family-grant authority for an arbitrary elder.
+- [ ] Enforce one check-in per elder per local calendar day at database level: add a
+      server-derived `checkin_date`, unique `(user_id, checkin_date)` constraint, and the
+      documented edit/sync behavior. Ensure anomaly streaks count days, not duplicate rows.
+- [ ] Restrict CORS to the configured production frontend origin; remove the wildcard origin
+      from the API deployment configuration.
+- [ ] Require HTTPS/WSS and database TLS in production. Replace development defaults
+      (`DB_SSLMODE=disable`) with production-safe configuration and fail fast when required
+      security settings are absent.
+- [ ] Validate WebSocket origins and stop passing bearer JWTs in the WebSocket query string.
+      Use a safer authenticated connection design and ensure tokens are not exposed to logs or
+      intermediaries.
+- [ ] Move refresh-token storage out of browser `localStorage` into Secure, HttpOnly,
+      SameSite cookies (or an equivalently secure design). Add a Content Security Policy and
+      standard browser security headers to reduce token theft through XSS.
+- [ ] Make anomaly persistence and notification creation durable as one workflow. Use a
+      transaction/outbox or job queue so a saved anomaly cannot silently miss notification
+      creation when dispatch fails; monitor and surface permanent delivery failures.
+
+### P1 — reliability and security hardening before pilot
+
+- [ ] Replace the custom iterated SHA-256 password hashing with Argon2id or bcrypt, including
+      a safe migration/rehash path for existing accounts.
+- [ ] Add API operational hardening: maximum request-body sizes, HTTP read/write/idle timeouts,
+      graceful shutdown, panic recovery, structured logs, and separate health/readiness checks.
+- [ ] Deploy the baseline/missed-check-in worker as a supervised scheduled service. Its current
+      24-hour default interval cannot demonstrate the five-minute alert SLA for missed check-ins.
+- [ ] Ensure notification retry processing runs independently of a healthy API process and add
+      metrics/alerts for queue age, failed deliveries, worker failures, and API availability.
+- [ ] Do not return internal detector/database error text to clients in successful check-in
+      responses; log it server-side and return a safe, actionable response.
+- [ ] Verify all data-access endpoints have explicit role and relationship checks, including
+      admin access rules and audit logging for sensitive reads.
+
+### P1 — test and evidence gaps
+
+- [ ] Fix the failing frontend test in `CaregiverDashboard.test.tsx` (ambiguous
+      "mood deviation" query) and require the complete frontend test suite in CI.
+- [ ] Run the PostgreSQL-backed check-in → anomaly → notification → acknowledgement E2E test
+      against a disposable test database in CI; it is currently skipped unless
+      `BASELIUM_TEST_DATABASE` is set.
+- [ ] Add automated authorization tests proving unassigned caregivers, revoked family members,
+      elders, and other roles cannot enumerate or access protected records.
+- [ ] Add API integration tests for migrations, refresh-token rotation/revocation, rate limits,
+      worker behavior, notification-outbox failure recovery, and duplicate/same-day check-ins.
+- [ ] Re-run the full D19 evaluation: at least 30 synthetic 30-day histories, per-history
+      recall/false-positive results, milder-shift sensitivity analysis, offline-sync reliability,
+      and seven-day availability monitoring.
+- [ ] Resolve the `frequency_deviation` mismatch: implement the documented historical z-score
+      approach or revise the specification and UI language so it accurately describes the
+      fixed-threshold implementation.
+
+### P2 — usability, accessibility, and launch readiness
+
+- [ ] Conduct a real-device walkthrough of elder, caregiver, family, and admin flows on small
+      mobile screens as well as desktop browsers.
+- [ ] Run an accessibility audit: keyboard-only navigation, focus order/visibility, screen-reader
+      labels and announcements, contrast, error recovery, and touch-target size.
+- [ ] Simplify and validate the elder check-in experience with representative users; prioritize
+      plain language, low cognitive load, and clear re-authentication/session-expiry feedback.
+- [ ] Test responsive tables and caregiver/admin workflows on narrow screens; provide an
+      alternative card/detail layout where essential actions are not usable in a horizontal table.
+- [ ] Document production runbooks: deployment, database migration and backup/restore, secret
+      rotation, incident response, audit-log retention, privacy/consent handling, and monitoring
+      ownership.

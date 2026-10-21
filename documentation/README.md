@@ -204,6 +204,7 @@ erDiagram
         int note_id PK
         int user_id FK
         int caregiver_id FK
+        int anomaly_id FK "optional linked alert"
         text note_text
         timestamp created_at
     }
@@ -218,9 +219,11 @@ erDiagram
     }
 ```
 
-**Schema vs. proposal ERD (Fig. 6):** the proposal's ERD has 12 tables. This schema has 15 — it adds `refresh_tokens`, `login_failures` and `notification_delivery_attempts` (security and delivery-evidence tables) plus delivery columns on `notifications`. Three proposal columns are **not yet in the schema**: `check_ins.checkin_date` (with a unique user + date constraint), `check_ins.synced_at`, and `health_notes.anomaly_id`. See D20 and `TODO.md` ("Paper alignment").
+**Schema vs. proposal ERD (Fig. 6):** the proposal's ERD has 12 tables. This schema has 15 — it adds `refresh_tokens`, `login_failures` and `notification_delivery_attempts` (security and delivery-evidence tables) plus delivery columns on `notifications`. Two proposal columns are **not yet in the schema**: `check_ins.checkin_date` (with a unique user + date constraint) and `check_ins.synced_at`. See D20 and `TODO.md` ("Paper alignment").
 
 The raw source of truth for this schema (DBML format, used to generate the actual Postgres migrations) lives in `schema.dbml` — edit that file if you're going to run migrations, and update this Mermaid block to match so the docs don't drift.
+
+Health notes support an optional `anomaly_id`, allowing a caregiver to connect a follow-up note to the specific alert it documents.
 
 ## Docs
 - [`PROJECT_CONTEXT.md`](./PROJECT_CONTEXT.md) — goals, architecture, coding rules, constraints, implementation status

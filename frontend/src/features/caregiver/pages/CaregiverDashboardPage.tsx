@@ -46,9 +46,10 @@ function LoadingSpinner({ label = "Loading data…" }: { label?: string }) {
   );
 }
 
-function HealthNotes({ userId, token }: { userId: number; token: string }) {
+function HealthNotes({ userId, token, alerts }: { userId: number; token: string; alerts: any[] }) {
   const [notes, setNotes] = useState<any[]>([]);
   const [draft, setDraft] = useState("");
+  const [anomalyId, setAnomalyId] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -77,8 +78,9 @@ function HealthNotes({ userId, token }: { userId: number; token: string }) {
     setIsSaving(true);
     setError("");
     try {
-      await api.createHealthNote(token, userId, note);
+      await api.createHealthNote(token, userId, note, anomalyId ? Number(anomalyId) : undefined);
       setDraft("");
+      setAnomalyId("");
       await loadNotes();
     } catch (err: any) {
       setError(err.message || "Failed to save note.");
@@ -108,6 +110,15 @@ function HealthNotes({ userId, token }: { userId: number; token: string }) {
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Record an observation, family update, or follow-up recommendation…"
         />
+        <label htmlFor="health-note-alert">Related alert (optional)</label>
+        <select id="health-note-alert" value={anomalyId} onChange={(e) => setAnomalyId(e.target.value)}>
+          <option value="">No linked alert</option>
+          {alerts.map((alert) => (
+            <option key={alert.anomaly_id} value={alert.anomaly_id}>
+              #{alert.anomaly_id} · {alert.severity} {alert.anomaly_type.replace(/_/g, " ")}
+            </option>
+          ))}
+        </select>
         <div className="note-form-footer">
           <span className="muted" style={{ fontSize: 12 }}>
             {draft.length > 1800 ? `${2000 - draft.length} characters left` : ""}
@@ -137,6 +148,7 @@ function HealthNotes({ userId, token }: { userId: number; token: string }) {
                   </time>
                 </div>
                 <p>{note.note_text}</p>
+                {note.anomaly_id && <span className="muted" style={{ fontSize: 12 }}>Linked alert #{note.anomaly_id}</span>}
               </article>
             ))
           )}
@@ -400,7 +412,7 @@ export function ElderDetail({
     try {
       await api.ackNotification(token, anomalyId);
       const text = `[Action Taken: ${actionType}] ${note.trim() ? note.trim() : "Intervention logged by caregiver."}`;
-      await api.createHealthNote(token, userId, text);
+      await api.createHealthNote(token, userId, text, anomalyId);
       load();
     } catch (err: any) {
       setError(err.message);
@@ -584,7 +596,7 @@ export function ElderDetail({
         </>
       )}
 
-      {!readOnly && <HealthNotes userId={userId} token={token} />}
+      {!readOnly && <HealthNotes userId={userId} token={token} alerts={alerts} />}
     </div>
   );
 }
