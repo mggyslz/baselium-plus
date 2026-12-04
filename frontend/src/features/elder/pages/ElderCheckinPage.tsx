@@ -216,7 +216,7 @@ export default function ElderCheckin() {
         <div className="offline-status-banner" role="status">
           <WifiOff size={20} style={{ flexShrink: 0 }} />
           <div>
-            <strong>You are currently offline.</strong> You can still fill out your check-in below — we will keep it safe and send it automatically when your internet reconnects.
+            <strong>You are currently offline.</strong> You can still fill out your check-in below. We will keep it safe and send it automatically when your internet reconnects.
           </div>
         </div>
       )}

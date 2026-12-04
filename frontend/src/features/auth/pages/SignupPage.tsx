@@ -91,8 +91,8 @@ export default function Signup() {
             </div>
           </div>
 
-          <div style={{ fontSize: 13, opacity: 0.8, marginTop: 24 }}>
-            Built for seniors, caregivers, and families.
+          <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.9, marginTop: 24 }}>
+            Baselium+: Gentle daily care, built around your loved ones.
           </div>
         </div>
 

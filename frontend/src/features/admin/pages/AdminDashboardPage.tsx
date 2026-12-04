@@ -1,4 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+} from "recharts";
 import { api } from "../../../shared/api/client";
 import { useAuth } from "../../auth/auth.context";
 import { useNavigate } from "react-router-dom";
@@ -14,7 +24,7 @@ import {
   formatMoodSummary,
 } from "../../../shared/utils/humanize";
 import {
-  BarChart3,
+  LayoutDashboard,
   Users,
   HeartPulse,
   ShieldCheck,
@@ -26,6 +36,14 @@ import {
   UserPlus,
   Download,
   KeyRound,
+  Activity,
+  Contact,
+  Stethoscope,
+  UserCheck,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
 } from "lucide-react";
 
 export default function AdminDashboard() {
@@ -38,6 +56,10 @@ export default function AdminDashboard() {
   const [elders, setElders] = useState<AdminElder[]>([]);
   const [auditQuery, setAuditQuery] = useState("");
   const [elderQuery, setElderQuery] = useState("");
+  const [accountQuery, setAccountQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"all" | "elder" | "caregiver" | "family" | "admin">("all");
+  const [caregiverQuery, setCaregiverQuery] = useState("");
+  const [caregiverFilter, setCaregiverFilter] = useState<"all" | "active" | "alerts" | "unassigned">("all");
   const [form, setForm] = useState<{ elder_user_id: number | ""; caregiver_id: number | "" }>({
     elder_user_id: "",
     caregiver_id: "",
@@ -187,6 +209,198 @@ export default function AdminDashboard() {
       : elders || [];
   }, [elders, elderQuery]);
 
+  const filteredAccounts = useMemo(() => {
+    const query = accountQuery.trim().toLowerCase();
+    return (accounts || []).filter((a) => {
+      const role = (a.Role || (a as any).role || "").toLowerCase();
+      const email = (a.email || (a as any).Email || "").toLowerCase();
+      const name = (a.full_name || "").toLowerCase();
+      const matchesRole = roleFilter === "all" || role === roleFilter;
+      const matchesQuery = !query || email.includes(query) || role.includes(query) || name.includes(query);
+      return matchesRole && matchesQuery;
+    });
+  }, [accounts, accountQuery, roleFilter]);
+
+  const overviewInsights = useMemo(() => {
+    const totalElders = elders.length;
+    const assignedElders = elders.filter((e) => e.caregivers && e.caregivers.length > 0);
+    const unassignedElders = elders.filter((e) => !e.caregivers || e.caregivers.length === 0);
+    const coveragePct = totalElders > 0 ? Math.round((assignedElders.length / totalElders) * 100) : 0;
+
+    const totalWeeklyCheckins = elders.reduce((sum, e) => sum + (e.checkins_last_7_days || 0), 0);
+    const activeSeniorsThisWeek = elders.filter((e) => (e.checkins_last_7_days || 0) > 0).length;
+    const participationPct = totalElders > 0 ? Math.round((activeSeniorsThisWeek / totalElders) * 100) : 0;
+
+    const eldersWithMood = elders.filter((e) => e.avg_mood_last_7_days != null);
+    const avgCommunityMood =
+      eldersWithMood.length > 0
+        ? eldersWithMood.reduce((sum, e) => sum + Number(e.avg_mood_last_7_days || 0), 0) / eldersWithMood.length
+        : null;
+
+    const eldersWithActivity = elders.filter((e) => e.avg_activity_last_7_days != null);
+    const avgCommunityActivity =
+      eldersWithActivity.length > 0
+        ? eldersWithActivity.reduce((sum, e) => sum + Number(e.avg_activity_last_7_days || 0), 0) /
+          eldersWithActivity.length
+        : null;
+
+    const weeklyCheckinChart = elders.map((e) => ({
+      name: e.full_name.split(" ")[0] || e.full_name,
+      fullName: e.full_name,
+      checkins: e.checkins_last_7_days || 0,
+      openAlerts: e.open_alert_count || 0,
+      avgMood: e.avg_mood_last_7_days,
+    }));
+
+    const attentionQueue = [...elders]
+      .filter((e) => e.open_alert_count > 0)
+      .sort((a, b) => b.open_alert_count - a.open_alert_count)
+      .slice(0, 5);
+
+    const caseloadMap = new Map<number, { caregiverId: number; name: string; seniorCount: number; openAlerts: number }>();
+    elders.forEach((e) => {
+      (e.caregivers || []).forEach((c) => {
+        const existing = caseloadMap.get(c.caregiver_id) || {
+          caregiverId: c.caregiver_id,
+          name: c.full_name,
+          seniorCount: 0,
+          openAlerts: 0,
+        };
+        existing.seniorCount += 1;
+        existing.openAlerts += e.open_alert_count || 0;
+        caseloadMap.set(c.caregiver_id, existing);
+      });
+    });
+
+    const caseloads = Array.from(caseloadMap.values()).sort((a, b) => b.seniorCount - a.seniorCount);
+    const maxCaseload = caseloads.reduce((max, item) => Math.max(max, item.seniorCount), 1);
+
+    const activeAccountsCount = accounts.filter((a) => a.active).length;
+    const activeCaregiversCount = accounts.filter(
+      (a) => (a.Role || (a as any).role || "").toLowerCase() === "caregiver" && a.active
+    ).length;
+
+    return {
+      totalElders,
+      assignedCount: assignedElders.length,
+      unassignedElders,
+      coveragePct,
+      totalWeeklyCheckins,
+      activeSeniorsThisWeek,
+      participationPct,
+      avgCommunityMood,
+      avgCommunityActivity,
+      weeklyCheckinChart,
+      attentionQueue,
+      caseloads,
+      maxCaseload,
+      activeAccountsCount,
+      activeCaregiversCount,
+      recentLogs: auditLogs.slice(0, 5),
+    };
+  }, [elders, accounts, auditLogs]);
+
+  const caregiverProfiles = useMemo(() => {
+    type CaregiverInsight = {
+      key: string;
+      caregiverId: number;
+      name: string;
+      email: string;
+      relationship: string;
+      active: boolean;
+      assignedElders: AdminElder[];
+      weeklyCheckins: number;
+      openAlerts: number;
+      avgMood: number | null;
+    };
+
+    const byId = new Map<number, CaregiverInsight>();
+
+    // Index caregivers discovered via elder pairings first (always has full_name)
+    elders.forEach((elder) => {
+      (elder.caregivers || []).forEach((c) => {
+        const existing = byId.get(c.caregiver_id) || {
+          key: `cg-${c.caregiver_id}`,
+          caregiverId: c.caregiver_id,
+          name: c.full_name,
+          email: "",
+          relationship: "",
+          active: true,
+          assignedElders: [],
+          weeklyCheckins: 0,
+          openAlerts: 0,
+          avgMood: null,
+        };
+        if (!existing.assignedElders.some((e) => e.user_id === elder.user_id)) {
+          existing.assignedElders.push(elder);
+          existing.weeklyCheckins += elder.checkins_last_7_days || 0;
+          existing.openAlerts += elder.open_alert_count || 0;
+        }
+        byId.set(c.caregiver_id, existing);
+      });
+    });
+
+    // Merge caregiver accounts so unassigned caregivers & emails/relationships are included
+    accounts
+      .filter((a) => (a.Role || (a as any).role || "").toLowerCase() === "caregiver")
+      .forEach((a) => {
+        const cid = a.caregiver_id || 0;
+        const email = a.email || (a as any).Email || "";
+        const existing = cid > 0 ? byId.get(cid) : undefined;
+        const derivedName = a.full_name || existing?.name || email.split("@")[0] || "Caregiver";
+        if (existing) {
+          existing.email = email;
+          existing.active = a.active;
+          if (a.full_name) existing.name = a.full_name;
+          if (a.relationship) existing.relationship = a.relationship;
+        } else {
+          const fallbackId = cid || a.account_id;
+          byId.set(fallbackId, {
+            key: `acc-${a.account_id}`,
+            caregiverId: cid,
+            name: derivedName,
+            email,
+            relationship: a.relationship || "",
+            active: a.active,
+            assignedElders: [],
+            weeklyCheckins: 0,
+            openAlerts: 0,
+            avgMood: null,
+          });
+        }
+      });
+
+    return Array.from(byId.values())
+      .map((cg) => {
+        const withMood = cg.assignedElders.filter((e) => e.avg_mood_last_7_days != null);
+        const avgMood =
+          withMood.length > 0
+            ? withMood.reduce((s, e) => s + Number(e.avg_mood_last_7_days || 0), 0) / withMood.length
+            : null;
+        return { ...cg, avgMood };
+      })
+      .sort((a, b) => b.assignedElders.length - a.assignedElders.length || a.name.localeCompare(b.name));
+  }, [elders, accounts]);
+
+  const filteredCaregivers = useMemo(() => {
+    const q = caregiverQuery.trim().toLowerCase();
+    return caregiverProfiles.filter((cg) => {
+      if (caregiverFilter === "active" && !cg.active) return false;
+      if (caregiverFilter === "alerts" && cg.openAlerts === 0) return false;
+      if (caregiverFilter === "unassigned" && cg.assignedElders.length > 0) return false;
+      if (!q) return true;
+      const haystack = [
+        cg.name,
+        cg.email,
+        cg.relationship,
+        ...cg.assignedElders.map((e) => e.full_name),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [caregiverProfiles, caregiverQuery, caregiverFilter]);
+
   function handleLogout() {
     logout();
     navigate("/login");
@@ -210,6 +424,7 @@ export default function AdminDashboard() {
         </div>
 
         <nav className="sidebar-nav" role="tablist">
+          <div className="sidebar-section-label">Insights</div>
           <button
             role="tab"
             aria-selected={tab === "overview"}
@@ -220,10 +435,53 @@ export default function AdminDashboard() {
               setMobileOpen(false);
             }}
           >
-            <BarChart3 size={18} />
+            <LayoutDashboard size={18} />
             <span>System Overview</span>
           </button>
 
+          <button
+            role="tab"
+            aria-selected={tab === "caregivers"}
+            className={`sidebar-item ${tab === "caregivers" ? "active" : ""}`}
+            onClick={() => {
+              setTab("caregivers");
+              setSelectedProfile(null);
+              setMobileOpen(false);
+            }}
+          >
+            <Stethoscope size={18} />
+            <span>Caregivers & Pairings</span>
+          </button>
+
+          <button
+            role="tab"
+            aria-selected={tab === "elders"}
+            className={`sidebar-item ${tab === "elders" ? "active" : ""}`}
+            onClick={() => {
+              setTab("elders");
+              setSelectedProfile(null);
+              setMobileOpen(false);
+            }}
+          >
+            <Activity size={18} />
+            <span>Senior Monitoring</span>
+          </button>
+
+          <button
+            role="tab"
+            aria-selected={tab === "profiles"}
+            className={`sidebar-item ${tab === "profiles" ? "active" : ""}`}
+            onClick={() => {
+              setTab("profiles");
+              setSelectedProfile(null);
+              setMobileOpen(false);
+            }}
+          >
+            <Contact size={18} />
+            <span>Senior Directory</span>
+          </button>
+
+          <div className="sidebar-section-label">Administration</div>
           <button
             role="tab"
             aria-selected={tab === "accounts"}
@@ -240,20 +498,6 @@ export default function AdminDashboard() {
 
           <button
             role="tab"
-            aria-selected={tab === "elders"}
-            className={`sidebar-item ${tab === "elders" ? "active" : ""}`}
-            onClick={() => {
-              setTab("elders");
-              setSelectedProfile(null);
-              setMobileOpen(false);
-            }}
-          >
-            <HeartPulse size={18} />
-            <span>Senior Monitoring</span>
-          </button>
-
-          <button
-            role="tab"
             aria-selected={tab === "audit"}
             className={`sidebar-item ${tab === "audit" ? "active" : ""}`}
             onClick={() => {
@@ -264,20 +508,6 @@ export default function AdminDashboard() {
           >
             <ShieldCheck size={18} />
             <span>Activity History</span>
-          </button>
-
-          <button
-            role="tab"
-            aria-selected={tab === "profiles"}
-            className={`sidebar-item ${tab === "profiles" ? "active" : ""}`}
-            onClick={() => {
-              setTab("profiles");
-              setSelectedProfile(null);
-              setMobileOpen(false);
-            }}
-          >
-            <HeartPulse size={18} />
-            <span>Senior Directory</span>
           </button>
         </nav>
 
@@ -306,6 +536,8 @@ export default function AdminDashboard() {
                 ? "Senior Wellness Profile"
                 : tab === "overview"
                 ? "System Overview"
+                : tab === "caregivers"
+                ? "Caregiver Insights & Pairings"
                 : tab === "accounts"
                 ? "Accounts & Caregiver Assignments"
                 : tab === "elders"
@@ -319,6 +551,8 @@ export default function AdminDashboard() {
                 ? "Review recent mood, activity patterns, and alert history"
                 : tab === "overview"
                 ? "At-a-glance summary of people and active care across Baselium+"
+                : tab === "caregivers"
+                ? "See which caregiver supports each senior and review caseload insights"
                 : tab === "accounts"
                 ? "Manage user accounts and pair seniors with caregivers"
                 : tab === "elders"
@@ -328,13 +562,27 @@ export default function AdminDashboard() {
                 : "Recent account and care actions recorded for safety"}
             </p>
           </div>
-          <button
-            className="mobile-nav-toggle"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            aria-label="Toggle Navigation"
-          >
-            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <div className="topbar-actions">
+            <span className="live-status-chip">
+              <span className="live-dot" aria-hidden="true" />
+              {overviewInsights.activeAccountsCount} active accounts
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={load}
+              style={{ padding: "7px 14px", minHeight: 36, fontSize: 13 }}
+            >
+              <RefreshCw size={14} /> Refresh
+            </button>
+            <button
+              className="mobile-nav-toggle"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label="Toggle Navigation"
+            >
+              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </header>
 
         <div className="container" style={{ paddingTop: 22 }}>
@@ -366,25 +614,664 @@ export default function AdminDashboard() {
           ) : (
             <>
               {tab === "overview" && (
-                <div className="card">
-                  <h2>Care community at a glance</h2>
-                  <p className="muted">Active people and care coverage across the platform.</p>
-                  <div className="stats-grid" style={{ marginTop: 16 }}>
-                    {[
-                      ["Senior Accounts", overview.elder ?? 0, "var(--primary)", "seniors enrolled"],
-                      ["Caregivers", overview.caregiver ?? 0, "#0f766e", "active caregivers"],
-                      ["Family Viewers", overview.family ?? 0, "#37433b", "family members"],
-                      ["Care Pairings", overview.assignments ?? 0, "var(--ok)", "active assignments"],
-                      ["Open Alerts", overview.open_alerts ?? 0, "var(--high)", "needing review"],
-                    ].map(([label, value, color, caption]) => (
-                      <div className="stat" key={label as string} style={{ borderLeft: `4px solid ${color}` }}>
-                        <strong style={{ color: color as string }}>{String(value)}</strong>
-                        <span>{label}</span>
-                        <small className="muted" style={{ fontSize: 12 }}>{caption}</small>
+                <>
+                  {/* Top KPI Summary Cards */}
+                  <div className="kpi-grid">
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "var(--primary)", ["--kpi-soft" as any]: "var(--primary-light)" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Senior Accounts</span>
+                        <span className="kpi-icon">
+                          <HeartPulse size={18} />
+                        </span>
                       </div>
-                    ))}
+                      <strong className="kpi-value">{overview.elder ?? overviewInsights.totalElders}</strong>
+                      <div className="kpi-caption">
+                        {overviewInsights.assignedCount} of {overviewInsights.totalElders} paired with a caregiver
+                      </div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "#0f766e", ["--kpi-soft" as any]: "#e6f5f3" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Caregivers</span>
+                        <span className="kpi-icon">
+                          <Stethoscope size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{overview.caregiver ?? 0}</strong>
+                      <div className="kpi-caption">
+                        {overviewInsights.activeCaregiversCount} active care accounts
+                      </div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "#37433b", ["--kpi-soft" as any]: "#eff1ef" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Family Viewers</span>
+                        <span className="kpi-icon">
+                          <Users size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{overview.family ?? 0}</strong>
+                      <div className="kpi-caption">Read-only family member access</div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "var(--ok)", ["--kpi-soft" as any]: "var(--ok-bg)" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Care Pairings</span>
+                        <span className="kpi-icon">
+                          <UserCheck size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{overview.assignments ?? 0}</strong>
+                      <div className="kpi-caption">
+                        {overviewInsights.coveragePct}% senior coverage across platform
+                      </div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{
+                        ["--kpi-accent" as any]: (overview.open_alerts ?? 0) > 0 ? "var(--high)" : "var(--ok)",
+                        ["--kpi-soft" as any]: (overview.open_alerts ?? 0) > 0 ? "var(--high-bg)" : "var(--ok-bg)",
+                      }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Open Alerts</span>
+                        <span className="kpi-icon">
+                          {(overview.open_alerts ?? 0) > 0 ? (
+                            <AlertTriangle size={18} />
+                          ) : (
+                            <CheckCircle2 size={18} />
+                          )}
+                        </span>
+                      </div>
+                      <strong
+                        className="kpi-value"
+                        style={{ color: (overview.open_alerts ?? 0) > 0 ? "var(--high)" : "var(--ok)" }}
+                      >
+                        {overview.open_alerts ?? 0}
+                      </strong>
+                      <div className="kpi-caption">
+                        {overviewInsights.attentionQueue.length > 0
+                          ? `Across ${formatCountInWords(overviewInsights.attentionQueue.length, "senior")}`
+                          : "All seniors currently steady"}
+                      </div>
+                    </div>
                   </div>
-                </div>
+
+                  {/* Middle Insights Grid: Weekly Check-ins Chart + Attention & Coverage */}
+                  <div className="insights-grid">
+                    <section className="card col-span-7">
+                      <div className="spread" style={{ marginBottom: 14, flexWrap: "wrap" }}>
+                        <div>
+                          <h2 style={{ marginBottom: 4 }}>Weekly Check-in Pulse</h2>
+                          <p className="muted" style={{ margin: 0 }}>
+                            Check-in participation and overall community wellness over the past 7 days.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setTab("elders")}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                        >
+                          Full monitoring <ArrowRight size={14} />
+                        </button>
+                      </div>
+
+                      <div className="insight-metrics-strip">
+                        <div className="insight-chip">
+                          <div className="insight-chip-label">7-Day Check-ins</div>
+                          <div className="insight-chip-value">{overviewInsights.totalWeeklyCheckins} logged</div>
+                        </div>
+                        <div className="insight-chip">
+                          <div className="insight-chip-label">Participation</div>
+                          <div className="insight-chip-value">
+                            {overviewInsights.activeSeniorsThisWeek}/{overviewInsights.totalElders} ({overviewInsights.participationPct}%)
+                          </div>
+                        </div>
+                        <div className="insight-chip">
+                          <div className="insight-chip-label">Avg Mood</div>
+                          <div className="insight-chip-value">
+                            {formatMoodSummary(overviewInsights.avgCommunityMood)}
+                          </div>
+                        </div>
+                        <div className="insight-chip">
+                          <div className="insight-chip-label">Avg Activity</div>
+                          <div className="insight-chip-value">
+                            {formatActivitySummary(overviewInsights.avgCommunityActivity)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {overviewInsights.weeklyCheckinChart.length > 0 ? (
+                        <div style={{ width: "100%", height: 240, marginTop: 4 }}>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart
+                              data={overviewInsights.weeklyCheckinChart}
+                              margin={{ top: 8, right: 12, left: -16, bottom: 4 }}
+                            >
+                              <CartesianGrid strokeDasharray="3 3" stroke="#efede7" vertical={false} />
+                              <XAxis dataKey="name" fontSize={12} stroke="#5c6860" tickLine={false} />
+                              <YAxis allowDecimals={false} fontSize={12} stroke="#5c6860" tickLine={false} />
+                              <Tooltip
+                                formatter={(value: any) => [`${value} check-ins`, "Past 7 days"]}
+                                labelFormatter={(_label, payload) =>
+                                  payload && payload[0]?.payload?.fullName
+                                    ? payload[0].payload.fullName
+                                    : String(_label)
+                                }
+                              />
+                              <Bar dataKey="checkins" radius={[8, 8, 0, 0]} maxBarSize={44}>
+                                {overviewInsights.weeklyCheckinChart.map((entry, idx) => (
+                                  <Cell
+                                    key={`bar-${idx}`}
+                                    fill={entry.openAlerts > 0 ? "#be123c" : "#156b3e"}
+                                  />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      ) : (
+                        <div className="empty-state">No senior check-in data recorded yet.</div>
+                      )}
+                      <div className="muted" style={{ fontSize: 12, marginTop: 10, display: "flex", gap: 16, flexWrap: "wrap" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 3, background: "#156b3e", display: "inline-block" }} />
+                          No open alerts
+                        </span>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 3, background: "#be123c", display: "inline-block" }} />
+                          Has open alerts
+                        </span>
+                      </div>
+                    </section>
+
+                    <section className="card col-span-5">
+                      <h2 style={{ marginBottom: 4 }}>Care Coverage & Attention</h2>
+                      <p className="muted" style={{ margin: "0 0 16px" }}>
+                        Caregiver pairing health and seniors with open routine alerts.
+                      </p>
+
+                      <div style={{ padding: "14px 16px", background: "var(--bg)", borderRadius: 14, border: "1px solid var(--border)", marginBottom: 16 }}>
+                        <div className="spread" style={{ marginBottom: 8 }}>
+                          <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--text)" }}>
+                            Caregiver Assignment Coverage
+                          </span>
+                          <strong style={{ fontSize: 14, color: "var(--primary-dark)" }}>
+                            {overviewInsights.coveragePct}%
+                          </strong>
+                        </div>
+                        <div className="progress-track" aria-label={`Coverage ${overviewInsights.coveragePct}%`}>
+                          <div className="progress-fill" style={{ width: `${overviewInsights.coveragePct}%` }} />
+                        </div>
+                        <div className="spread" style={{ marginTop: 10, fontSize: 12.5 }}>
+                          <span className="muted">
+                            {overviewInsights.unassignedElders.length === 0
+                              ? "Every enrolled senior has an assigned caregiver."
+                              : `${formatCountInWords(overviewInsights.unassignedElders.length, "senior")} currently unassigned`}
+                          </span>
+                          {overviewInsights.unassignedElders.length > 0 && (
+                            <button
+                              type="button"
+                              className="link-btn"
+                              style={{ padding: "2px 6px", fontSize: 12.5 }}
+                              onClick={() => setTab("accounts")}
+                            >
+                              Assign now →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 10 }}>
+                        Priority Review Queue
+                      </div>
+                      {overviewInsights.attentionQueue.length === 0 ? (
+                        <div className="empty-state" style={{ padding: "24px 16px" }}>
+                          No open alerts right now. All seniors are within their usual routine.
+                        </div>
+                      ) : (
+                        <div className="insight-list">
+                          {overviewInsights.attentionQueue.map((elder) => (
+                            <div className="insight-row" key={elder.user_id}>
+                              <div className="insight-row-main">
+                                <div className="insight-row-title">{elder.full_name}</div>
+                                <div className="insight-row-sub">
+                                  Last check-in: {formatFriendlyDateTime(elder.last_checkin, "None yet")}
+                                </div>
+                              </div>
+                              <span className="severity high" style={{ fontSize: 11.5 }}>
+                                {formatCountInWords(elder.open_alert_count, "alert")}
+                              </span>
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => setSelectedProfile(elder.user_id)}
+                                style={{ padding: "6px 12px", minHeight: 32, fontSize: 12.5 }}
+                              >
+                                Inspect
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+
+                    {/* Bottom Insights Row: Caregiver Workload + Recent Activity */}
+                    <section className="card col-span-6">
+                      <div className="spread" style={{ marginBottom: 14 }}>
+                        <div>
+                          <h2 style={{ marginBottom: 4 }}>Caregiver Workload</h2>
+                          <p className="muted" style={{ margin: 0 }}>
+                            Assigned seniors and open alerts per caregiver.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setTab("caregivers")}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                        >
+                          Caregiver insights <ArrowRight size={14} />
+                        </button>
+                      </div>
+
+                      {overviewInsights.caseloads.length === 0 ? (
+                        <div className="empty-state" style={{ padding: "24px 16px" }}>
+                          No caregiver assignments configured yet.
+                        </div>
+                      ) : (
+                        <div className="insight-list">
+                          {overviewInsights.caseloads.map((cg) => {
+                            const ratio = Math.round((cg.seniorCount / overviewInsights.maxCaseload) * 100);
+                            return (
+                              <div
+                                key={cg.caregiverId}
+                                style={{
+                                  padding: "12px 14px",
+                                  background: "var(--bg)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: 12,
+                                }}
+                              >
+                                <div className="spread" style={{ marginBottom: 7 }}>
+                                  <strong style={{ fontSize: 14, color: "var(--text)" }}>{cg.name}</strong>
+                                  <div className="row" style={{ gap: 8 }}>
+                                    <span className="role-badge" style={{ fontSize: 11.5 }}>
+                                      {formatCountInWords(cg.seniorCount, "senior")}
+                                    </span>
+                                    {cg.openAlerts > 0 ? (
+                                      <span className="severity high" style={{ fontSize: 11.5 }}>
+                                        {formatCountInWords(cg.openAlerts, "alert")}
+                                      </span>
+                                    ) : (
+                                      <span className="status-pill-good" style={{ fontSize: 11.5 }}>
+                                        All clear
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="progress-track">
+                                  <div className="progress-fill" style={{ width: `${ratio}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+
+                    <section className="card col-span-6">
+                      <div className="spread" style={{ marginBottom: 14 }}>
+                        <div>
+                          <h2 style={{ marginBottom: 4 }}>Recent Platform Activity</h2>
+                          <p className="muted" style={{ margin: 0 }}>
+                            Latest recorded account, check-in, and care events.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setTab("audit")}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                        >
+                          View all <ArrowRight size={14} />
+                        </button>
+                      </div>
+
+                      {overviewInsights.recentLogs.length === 0 ? (
+                        <div className="empty-state" style={{ padding: "24px 16px" }}>
+                          No recent platform activity logged yet.
+                        </div>
+                      ) : (
+                        <div className="insight-list">
+                          {overviewInsights.recentLogs.map((log) => (
+                            <div className="insight-row" key={log.log_id}>
+                              <div className="insight-row-main">
+                                <div className="insight-row-title">
+                                  {formatAuditActionWords(log.action)}
+                                </div>
+                                <div className="insight-row-sub">
+                                  {log.account_email || "System"} · {formatAuditTargetWords(log.target_type)}
+                                </div>
+                              </div>
+                              <time className="muted" dateTime={log.created_at} style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+                                {formatFriendlyDateTime(log.created_at)}
+                              </time>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                </>
+              )}
+
+              {tab === "caregivers" && (
+                <>
+                  {/* Caregiver KPI Summary Strip */}
+                  <div className="kpi-grid four-col" style={{ marginBottom: 20 }}>
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "var(--primary)", ["--kpi-soft" as any]: "var(--primary-light)" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Caregivers</span>
+                        <span className="kpi-icon">
+                          <Stethoscope size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{caregiverProfiles.length}</strong>
+                      <div className="kpi-caption">
+                        {caregiverProfiles.filter((c) => c.active).length} active accounts
+                      </div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "#0f766e", ["--kpi-soft" as any]: "#e6f5f3" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Active Pairings</span>
+                        <span className="kpi-icon">
+                          <UserCheck size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">
+                        {caregiverProfiles.reduce((s, c) => s + c.assignedElders.length, 0)}
+                      </strong>
+                      <div className="kpi-caption">
+                        {overviewInsights.assignedCount} of {overviewInsights.totalElders} seniors covered
+                      </div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "var(--ok)", ["--kpi-soft" as any]: "var(--ok-bg)" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Avg Caseload</span>
+                        <span className="kpi-icon">
+                          <Users size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">
+                        {caregiverProfiles.length > 0
+                          ? (
+                              caregiverProfiles.reduce((s, c) => s + c.assignedElders.length, 0) /
+                              Math.max(caregiverProfiles.filter((c) => c.active).length, 1)
+                            ).toFixed(1)
+                          : "0.0"}
+                      </strong>
+                      <div className="kpi-caption">Seniors per active caregiver</div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{
+                        ["--kpi-accent" as any]: caregiverProfiles.some((c) => c.openAlerts > 0)
+                          ? "var(--high)"
+                          : "var(--ok)",
+                        ["--kpi-soft" as any]: caregiverProfiles.some((c) => c.openAlerts > 0)
+                          ? "var(--high-bg)"
+                          : "var(--ok-bg)",
+                      }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Caseloads With Alerts</span>
+                        <span className="kpi-icon">
+                          <AlertTriangle size={18} />
+                        </span>
+                      </div>
+                      <strong
+                        className="kpi-value"
+                        style={{
+                          color: caregiverProfiles.some((c) => c.openAlerts > 0) ? "var(--high)" : "var(--ok)",
+                        }}
+                      >
+                        {caregiverProfiles.filter((c) => c.openAlerts > 0).length}
+                      </strong>
+                      <div className="kpi-caption">Caregivers with open reviews</div>
+                    </div>
+                  </div>
+
+                  {/* Filter & Search Toolbar */}
+                  <div className="card" style={{ padding: "18px 22px", marginBottom: 20 }}>
+                    <div className="spread" style={{ flexWrap: "wrap", gap: 12 }}>
+                      <div style={{ flex: "1 1 260px", minWidth: 220 }}>
+                        <div className="input-icon-wrapper">
+                          <span className="input-icon-prefix">
+                            <Search size={16} />
+                          </span>
+                          <input
+                            className="input-with-prefix"
+                            value={caregiverQuery}
+                            onChange={(e) => setCaregiverQuery(e.target.value)}
+                            placeholder="Search by caregiver name, email, or senior handled..."
+                            aria-label="Search caregivers or assigned seniors"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+                        <div className="filter-pills" role="group" aria-label="Filter caregivers">
+                          {(
+                            [
+                              ["all", "All"],
+                              ["active", "Active"],
+                              ["alerts", "Has Open Alerts"],
+                              ["unassigned", "No Seniors Yet"],
+                            ] as const
+                          ).map(([val, label]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              className={`filter-pill ${caregiverFilter === val ? "active" : ""}`}
+                              onClick={() => setCaregiverFilter(val)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <button type="button" onClick={() => setTab("accounts")}>
+                          <UserPlus size={15} /> Assign Senior
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Caregiver Cards Grid */}
+                  {filteredCaregivers.length === 0 ? (
+                    <div className="card">
+                      <div className="empty-state">No caregivers match that search or filter.</div>
+                    </div>
+                  ) : (
+                    <div className="caregiver-insights-grid">
+                      {filteredCaregivers.map((cg) => {
+                        const initials = cg.name
+                          .split(" ")
+                          .map((part) => part[0])
+                          .join("")
+                          .substring(0, 2)
+                          .toUpperCase() || "C";
+
+                        return (
+                          <section className="caregiver-insight-card" key={cg.key}>
+                            <div className="spread" style={{ alignItems: "flex-start", gap: 12 }}>
+                              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                                <div className="elder-avatar-inline" style={{ width: 46, height: 46, fontSize: 15 }}>
+                                  {initials}
+                                </div>
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: "var(--text)" }}>
+                                      {cg.name}
+                                    </h3>
+                                    {cg.relationship && (
+                                      <span className="role-badge" style={{ fontSize: 11.5 }}>
+                                        {cg.relationship}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
+                                    {cg.email || "Care team member"}
+                                  </div>
+                                </div>
+                              </div>
+                              {cg.active ? (
+                                <span className="status-pill-good">Active</span>
+                              ) : (
+                                <span className="severity low">Inactive</span>
+                              )}
+                            </div>
+
+                            <div className="caregiver-mini-metrics">
+                              <div className="insight-chip">
+                                <div className="insight-chip-label">Seniors Handled</div>
+                                <div className="insight-chip-value">
+                                  {cg.assignedElders.length === 0
+                                    ? "None yet"
+                                    : formatCountInWords(cg.assignedElders.length, "senior")}
+                                </div>
+                              </div>
+                              <div className="insight-chip">
+                                <div className="insight-chip-label">7-Day Check-ins</div>
+                                <div className="insight-chip-value">{cg.weeklyCheckins} logged</div>
+                              </div>
+                              <div className="insight-chip">
+                                <div className="insight-chip-label">Open Alerts</div>
+                                <div
+                                  className="insight-chip-value"
+                                  style={{ color: cg.openAlerts > 0 ? "var(--high)" : "var(--ok)" }}
+                                >
+                                  {cg.openAlerts > 0
+                                    ? formatCountInWords(cg.openAlerts, "alert")
+                                    : "All clear"}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div>
+                              <div
+                                className="spread"
+                                style={{
+                                  marginBottom: 8,
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  color: "var(--text-secondary)",
+                                }}
+                              >
+                                <span>SENIORS UNDER CARE</span>
+                                {cg.avgMood != null && (
+                                  <span className="muted" style={{ fontWeight: 600 }}>
+                                    Avg mood: {formatMoodSummary(cg.avgMood)}
+                                  </span>
+                                )}
+                              </div>
+
+                              {cg.assignedElders.length === 0 ? (
+                                <div
+                                  className="empty-state"
+                                  style={{
+                                    padding: "16px 14px",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 10,
+                                    flexWrap: "wrap",
+                                    textAlign: "left",
+                                  }}
+                                >
+                                  <span className="muted" style={{ fontSize: 13.5 }}>
+                                    No seniors assigned to this caregiver yet.
+                                  </span>
+                                  {cg.caregiverId > 0 && (
+                                    <button
+                                      type="button"
+                                      className="secondary"
+                                      onClick={() => {
+                                        setForm((prev) => ({ ...prev, caregiver_id: cg.caregiverId }));
+                                        setTab("accounts");
+                                      }}
+                                      style={{ padding: "6px 12px", minHeight: 32, fontSize: 12.5 }}
+                                    >
+                                      Assign senior →
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="insight-list">
+                                  {cg.assignedElders.map((elder) => (
+                                    <div className="insight-row" key={elder.user_id}>
+                                      <div className="insight-row-main">
+                                        <div className="insight-row-title">{elder.full_name}</div>
+                                        <div className="insight-row-sub">
+                                          {formatCheckinFrequencyWords(elder.checkins_last_7_days)} · Last:{" "}
+                                          {formatFriendlyDateTime(elder.last_checkin, "None yet")}
+                                        </div>
+                                      </div>
+                                      {elder.open_alert_count > 0 ? (
+                                        <span className="severity high" style={{ fontSize: 11.5 }}>
+                                          {formatCountInWords(elder.open_alert_count, "alert")}
+                                        </span>
+                                      ) : (
+                                        <span className="status-pill-good" style={{ fontSize: 11.5 }}>
+                                          Steady
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="secondary"
+                                        onClick={() => setSelectedProfile(elder.user_id)}
+                                        style={{ padding: "5px 11px", minHeight: 30, fontSize: 12 }}
+                                      >
+                                        Inspect
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </section>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
 
               {tab === "accounts" && (
@@ -435,15 +1322,23 @@ export default function AdminDashboard() {
                           </option>
                           {accounts
                             .filter((a) => a.Role === "caregiver" || (a as any).role === "caregiver")
-                            .map((a) => (
-                              <option key={a.account_id} value={a.caregiver_id || a.account_id}>
-                                {a.email || (a as any).Email}
-                              </option>
-                            ))}
+                            .map((a) => {
+                              const email = a.email || (a as any).Email || "";
+                              const display = a.full_name ? `${a.full_name} (${email})` : email;
+                              return (
+                                <option key={a.account_id} value={a.caregiver_id || a.account_id}>
+                                  {display}
+                                </option>
+                              );
+                            })}
                         </select>
                       </div>
                       <div>
-                        <button type="submit" style={{ width: "100%" }}>
+                        <button
+                          type="submit"
+                          style={{ width: "100%" }}
+                          disabled={!form.elder_user_id || !form.caregiver_id}
+                        >
                           Save assignment
                         </button>
                       </div>
@@ -451,8 +1346,50 @@ export default function AdminDashboard() {
                   </div>
 
                   <div className="card" style={{ marginBottom: 0 }}>
-                    <h2>Platform accounts</h2>
-                    <p className="muted">Registered user accounts across all roles.</p>
+                    <div className="spread" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
+                      <div>
+                        <h2 style={{ marginBottom: 4 }}>Platform accounts</h2>
+                        <p className="muted" style={{ margin: 0 }}>
+                          Registered user accounts across all roles ({filteredAccounts.length} shown).
+                        </p>
+                      </div>
+                      <div className="filter-pills" role="group" aria-label="Filter accounts by role">
+                        {(
+                          [
+                            ["all", "All"],
+                            ["elder", "Seniors"],
+                            ["caregiver", "Caregivers"],
+                            ["family", "Family"],
+                            ["admin", "Admin"],
+                          ] as const
+                        ).map(([val, label]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            className={`filter-pill ${roleFilter === val ? "active" : ""}`}
+                            onClick={() => setRoleFilter(val)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ marginBottom: 14 }}>
+                      <div className="input-icon-wrapper">
+                        <span className="input-icon-prefix">
+                          <Search size={16} />
+                        </span>
+                        <input
+                          className="input-with-prefix"
+                          value={accountQuery}
+                          onChange={(e) => setAccountQuery(e.target.value)}
+                          placeholder="Search accounts by name or email..."
+                          aria-label="Search accounts by name or email"
+                        />
+                      </div>
+                    </div>
+
                     <div className="table-scroll">
                       <table>
                         <thead>
@@ -464,12 +1401,19 @@ export default function AdminDashboard() {
                           </tr>
                         </thead>
                         <tbody>
-                          {accounts.map((a) => {
-                            const accountEmail = a.email || (a as any).Email || "—";
+                          {filteredAccounts.map((a) => {
+                            const accountEmail = a.email || (a as any).Email || "No email";
                             return (
                               <tr key={a.account_id}>
                                 <td>
-                                  <strong style={{ color: "var(--text)" }}>{accountEmail}</strong>
+                                  {a.full_name ? (
+                                    <div>
+                                      <strong style={{ color: "var(--text)" }}>{a.full_name}</strong>
+                                      <div className="muted" style={{ fontSize: 12.5 }}>{accountEmail}</div>
+                                    </div>
+                                  ) : (
+                                    <strong style={{ color: "var(--text)" }}>{accountEmail}</strong>
+                                  )}
                                 </td>
                                 <td>
                                   <span className="role-badge">{a.Role || (a as any).role || "Member"}</span>
@@ -512,6 +1456,11 @@ export default function AdminDashboard() {
                         </tbody>
                       </table>
                     </div>
+                    {filteredAccounts.length === 0 && (
+                      <div className="empty-state" style={{ marginTop: 12 }}>
+                        No accounts match that search or role filter.
+                      </div>
+                    )}
 
                     {resetModal.isOpen && (
                       <div
@@ -603,6 +1552,7 @@ export default function AdminDashboard() {
                           <th>Typical mood & activity</th>
                           <th>Open alerts</th>
                           <th>Caregivers</th>
+                          <th style={{ textAlign: "right" }}>Profile</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -657,6 +1607,16 @@ export default function AdminDashboard() {
                               ) : (
                                 <span className="muted">Unassigned</span>
                               )}
+                            </td>
+                            <td style={{ textAlign: "right" }}>
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => setSelectedProfile(elder.user_id)}
+                                style={{ padding: "6px 12px", fontSize: 12.5, minHeight: 32, whiteSpace: "nowrap" }}
+                              >
+                                <Eye size={13} /> View Profile
+                              </button>
                             </td>
                           </tr>
                         ))}

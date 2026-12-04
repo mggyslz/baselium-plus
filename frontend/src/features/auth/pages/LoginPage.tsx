@@ -69,7 +69,7 @@ export default function Login() {
             </div>
             <h2>Warm, simple daily wellness check-ins for seniors & caregivers.</h2>
             <p>
-              Designed so everyone — from grandparents to care teams — can share how today feels in plain, friendly words.
+              Designed for seniors, caregivers, and families to share how each day feels in plain, friendly words.
             </p>
 
             <div className="auth-feature-list">
@@ -88,8 +88,8 @@ export default function Login() {
             </div>
           </div>
 
-          <div style={{ fontSize: 13, opacity: 0.8, marginTop: 24 }}>
-            Calm, readable care coordination on desktop and tablet.
+          <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.9, marginTop: 24 }}>
+            Baselium+: Gentle daily care, built around your loved ones.
           </div>
         </div>
 

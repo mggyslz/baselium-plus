@@ -69,9 +69,13 @@ func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Query(`
 		SELECT a.account_id, a.email, a.role, a.is_active, a.created_at,
-		       COALESCE(c.caregiver_id, 0)
+		       COALESCE(c.caregiver_id, 0),
+		       COALESCE(c.full_name, u.full_name, f.full_name, ''),
+		       COALESCE(c.relationship, f.relationship, '')
 		FROM accounts a
 		LEFT JOIN caregivers c ON c.account_id = a.account_id
+		LEFT JOIN users u ON u.account_id = a.account_id
+		LEFT JOIN family_access f ON f.account_id = a.account_id
 		ORDER BY a.created_at DESC LIMIT 200`)
 	if err != nil {
 		http.Error(w, `{"error":"db error"}`, 500)
@@ -79,17 +83,19 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	type row struct {
-		AccountID   int    `json:"account_id"`
-		Email       string `json:"email"`
-		Role        string `json:"Role"`
-		Active      bool   `json:"active"`
-		CreatedAt   string `json:"created_at"`
-		CaregiverID int    `json:"caregiver_id,omitempty"`
+		AccountID    int    `json:"account_id"`
+		Email        string `json:"email"`
+		Role         string `json:"Role"`
+		Active       bool   `json:"active"`
+		CreatedAt    string `json:"created_at"`
+		CaregiverID  int    `json:"caregiver_id,omitempty"`
+		FullName     string `json:"full_name,omitempty"`
+		Relationship string `json:"relationship,omitempty"`
 	}
 	out := []row{}
 	for rows.Next() {
 		var x row
-		if rows.Scan(&x.AccountID, &x.Email, &x.Role, &x.Active, &x.CreatedAt, &x.CaregiverID) == nil {
+		if rows.Scan(&x.AccountID, &x.Email, &x.Role, &x.Active, &x.CreatedAt, &x.CaregiverID, &x.FullName, &x.Relationship) == nil {
 			out = append(out, x)
 		}
 	}

@@ -226,4 +226,17 @@ func TestCaregiverAndFamilyAuthorizationBoundaries(t *testing.T) {
 	if recTrend.Code != http.StatusForbidden {
 		t.Fatalf("unassigned caregiver trend = %d, want 403 Forbidden", recTrend.Code)
 	}
+
+	// Admin CAN query PaginatedElders for the Senior Directory without DB parameter errors.
+	adminToken, err := auth.IssueToken(999999, 1, "admin")
+	if err != nil {
+		t.Fatalf("issue admin token: %v", err)
+	}
+	recAdmin := httptest.NewRecorder()
+	reqAdmin := httptest.NewRequest(http.MethodGet, "/api/caregiver/elders?page=1&limit=6", nil)
+	reqAdmin.Header.Set("Authorization", "Bearer "+adminToken)
+	auth.Require("caregiver", "admin")(http.HandlerFunc(dashH.PaginatedElders)).ServeHTTP(recAdmin, reqAdmin)
+	if recAdmin.Code != http.StatusOK {
+		t.Fatalf("admin paginated elders = %d: %s", recAdmin.Code, recAdmin.Body.String())
+	}
 }

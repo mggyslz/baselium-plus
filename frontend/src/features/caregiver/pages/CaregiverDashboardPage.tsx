@@ -50,6 +50,8 @@ import {
   Smile,
   Footprints,
   CalendarHeart,
+  Search,
+  Users,
 } from "lucide-react";
 
 function SeverityBadge({ severity }: { severity: string }) {
@@ -670,31 +672,57 @@ export function ElderDetail({
             )}
           </div>
 
-          <div className="card">
-            <h2>Alert history & routine changes</h2>
-            <p className="muted">Helpful reminders when a senior's mood or daily routine changes noticeably.</p>
-            {alerts.length === 0 && (
-              <div className="empty-state">Everything looks steady — no unusual pattern changes right now.</div>
-            )}
-            {alerts.length > 0 && (
-              <div className="alert-card-grid">
-                {alerts.map((a) => (
-                  <ActionableAlertCard
-                    key={a.anomaly_id}
-                    alert={a}
-                    onAck={ack}
-                    onReview={review}
-                    onLogIntervention={logIntervention}
-                    readOnly={readOnly}
-                  />
-                ))}
+          {readOnly ? (
+            <div className="card">
+              <h2>Alert history & routine changes</h2>
+              <p className="muted">Helpful reminders when a senior's mood or daily routine changes noticeably.</p>
+              {alerts.length === 0 && (
+                <div className="empty-state">Everything looks steady, with no unusual pattern changes right now.</div>
+              )}
+              {alerts.length > 0 && (
+                <div className="alert-card-grid">
+                  {alerts.map((a) => (
+                    <ActionableAlertCard
+                      key={a.anomaly_id}
+                      alert={a}
+                      onAck={ack}
+                      onReview={review}
+                      onLogIntervention={logIntervention}
+                      readOnly={readOnly}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="detail-two-col">
+              <div className="card">
+                <h2>Alert history & routine changes</h2>
+                <p className="muted">Helpful reminders when a senior's mood or daily routine changes noticeably.</p>
+                {alerts.length === 0 && (
+                  <div className="empty-state">Everything looks steady, with no unusual pattern changes right now.</div>
+                )}
+                {alerts.length > 0 && (
+                  <div className="alert-card-grid">
+                    {alerts.map((a) => (
+                      <ActionableAlertCard
+                        key={a.anomaly_id}
+                        alert={a}
+                        onAck={ack}
+                        onReview={review}
+                        onLogIntervention={logIntervention}
+                        readOnly={readOnly}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+
+              <HealthNotes userId={userId} token={token} alerts={alerts} />
+            </div>
+          )}
         </>
       )}
-
-      {!readOnly && <HealthNotes userId={userId} token={token} alerts={alerts} />}
     </div>
   );
 }
@@ -787,21 +815,23 @@ export function ElderProfileCardsView({
               return (
                 <div className="elder-profile-card" key={elder.user_id}>
                   <div>
-                    <div className="elder-card-header">
-                      <div className={`avatar-ring ${ringClass}`} aria-hidden="true">
+                    <div className="elder-card-header-row">
+                      <div className={`avatar-ring compact ${ringClass}`} aria-hidden="true">
                         <div className="elder-avatar">{initials}</div>
                       </div>
                       <div className="elder-card-meta">
-                        {elder.highest_open_severity ? (
-                          <SeverityBadge severity={elder.highest_open_severity} />
-                        ) : (
-                          <span className="status-pill-good">Doing Well</span>
-                        )}
-                        <h3 className="elder-card-name" title={elder.full_name}>
-                          {elder.full_name}
-                        </h3>
+                        <div className="spread" style={{ width: "100%", gap: 8 }}>
+                          <h3 className="elder-card-name" title={elder.full_name}>
+                            {elder.full_name}
+                          </h3>
+                          {elder.highest_open_severity ? (
+                            <SeverityBadge severity={elder.highest_open_severity} />
+                          ) : (
+                            <span className="status-pill-good">Doing Well</span>
+                          )}
+                        </div>
                         <span className="elder-card-subtitle">
-                          {elder.is_assigned ? "In your care" : "Available to assign"}
+                          {elder.is_assigned ? "Assigned to your care" : "Available to assign"}
                         </span>
                       </div>
                     </div>
@@ -1119,7 +1149,9 @@ export default function CaregiverDashboard() {
   const [tab, setTab] = useState("triage");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [triage, setTriage] = useState<any[]>([]);
+  const [triageQuery, setTriageQuery] = useState("");
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifFilter, setNotifFilter] = useState<"all" | "pending" | "ack">("all");
   const [selectedUser, setSelectedUser] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [isLoadingTriage, setIsLoadingTriage] = useState(true);
@@ -1198,6 +1230,18 @@ export default function CaregiverDashboard() {
 
   const unreadCount = notifications.filter((n) => !n.IsRead).length;
   const urgentTriageItems = triage.filter((t) => t.open_anomaly_count > 0);
+  const steadyTriageCount = Math.max(0, triage.length - urgentTriageItems.length);
+  const totalOpenAlerts = triage.reduce((sum, t) => sum + Number(t.open_anomaly_count || 0), 0);
+
+  const filteredTriage = triageQuery.trim()
+    ? triage.filter((t) => t.full_name?.toLowerCase().includes(triageQuery.trim().toLowerCase()))
+    : triage;
+
+  const filteredNotifications = notifications.filter((n) => {
+    if (notifFilter === "pending") return !n.AcknowledgedAt;
+    if (notifFilter === "ack") return Boolean(n.AcknowledgedAt);
+    return true;
+  });
 
   function handleLogout() {
     logout();
@@ -1222,6 +1266,7 @@ export default function CaregiverDashboard() {
         </div>
 
         <nav className="sidebar-nav" role="tablist">
+          <div className="sidebar-section-label">Care Workspace</div>
           <button
             role="tab"
             aria-selected={tab === "triage"}
@@ -1251,6 +1296,7 @@ export default function CaregiverDashboard() {
             {unreadCount > 0 && <span className="sidebar-badge">{unreadCount} new</span>}
           </button>
 
+          <div className="sidebar-section-label">Team & Access</div>
           <button
             role="tab"
             aria-selected={tab === "access"}
@@ -1303,13 +1349,30 @@ export default function CaregiverDashboard() {
                 : "Assign seniors to your list and invite family members"}
             </p>
           </div>
-          <button
-            className="mobile-nav-toggle"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            aria-label="Toggle Navigation"
-          >
-            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <div className="topbar-actions">
+            <span className="live-status-chip">
+              <span className="live-dot" aria-hidden="true" />
+              Live updates active
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                loadTriage();
+                loadNotifications();
+              }}
+              style={{ padding: "7px 14px", minHeight: 36, fontSize: 13 }}
+            >
+              <RefreshCw size={14} /> Refresh
+            </button>
+            <button
+              className="mobile-nav-toggle"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label="Toggle Navigation"
+            >
+              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </header>
 
         <div className="container" style={{ paddingTop: 22 }}>
@@ -1342,6 +1405,82 @@ export default function CaregiverDashboard() {
             <>
               {tab === "triage" && (
                 <>
+                  {/* Caregiver Shift Summary KPIs */}
+                  <div className="kpi-grid four-col" style={{ marginBottom: 22 }}>
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "var(--primary)", ["--kpi-soft" as any]: "var(--primary-light)" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Assigned Seniors</span>
+                        <span className="kpi-icon">
+                          <Users size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{triage.length}</strong>
+                      <div className="kpi-caption">In your active care roster</div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{
+                        ["--kpi-accent" as any]: urgentTriageItems.length > 0 ? "var(--high)" : "var(--ok)",
+                        ["--kpi-soft" as any]: urgentTriageItems.length > 0 ? "var(--high-bg)" : "var(--ok-bg)",
+                      }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Needs Attention</span>
+                        <span className="kpi-icon">
+                          <ShieldAlert size={18} />
+                        </span>
+                      </div>
+                      <strong
+                        className="kpi-value"
+                        style={{ color: urgentTriageItems.length > 0 ? "var(--high)" : "var(--ok)" }}
+                      >
+                        {urgentTriageItems.length}
+                      </strong>
+                      <div className="kpi-caption">
+                        {totalOpenAlerts > 0
+                          ? `${formatCountInWords(totalOpenAlerts, "open alert")} total`
+                          : "No pending alerts"}
+                      </div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{ ["--kpi-accent" as any]: "var(--ok)", ["--kpi-soft" as any]: "var(--ok-bg)" }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Doing Well</span>
+                        <span className="kpi-icon">
+                          <CheckCircle2 size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{steadyTriageCount}</strong>
+                      <div className="kpi-caption">Within usual daily baseline</div>
+                    </div>
+
+                    <div
+                      className="kpi-card"
+                      style={{
+                        ["--kpi-accent" as any]: unreadCount > 0 ? "var(--medium)" : "#37433b",
+                        ["--kpi-soft" as any]: unreadCount > 0 ? "var(--medium-bg)" : "#eff1ef",
+                      }}
+                    >
+                      <div className="kpi-card-top">
+                        <span className="kpi-label">Unread Alerts</span>
+                        <span className="kpi-icon">
+                          <Bell size={18} />
+                        </span>
+                      </div>
+                      <strong className="kpi-value">{unreadCount}</strong>
+                      <div className="kpi-caption">
+                        {unreadCount > 0 ? "Waiting in Notifications" : "Inbox caught up"}
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Top Urgent Alert Shelf */}
                   {urgentTriageItems.length > 0 && (
                     <div className="triage-alert-shelf">
@@ -1353,7 +1492,7 @@ export default function CaregiverDashboard() {
                           </span>
                         </div>
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
                         {urgentTriageItems.map((item) => (
                           <div
                             key={item.user_id}
@@ -1368,16 +1507,24 @@ export default function CaregiverDashboard() {
                               gap: 12,
                             }}
                           >
-                            <div>
-                              <strong style={{ fontSize: 15, color: "var(--text)" }}>{item.full_name}</strong>
-                              <div style={{ fontSize: 13, color: "var(--high)", fontWeight: 600, marginTop: 2 }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                                <strong style={{ fontSize: 15, color: "var(--text)" }}>{item.full_name}</strong>
+                                {item.highest_open_severity && (
+                                  <SeverityBadge severity={item.highest_open_severity} />
+                                )}
+                              </div>
+                              <div style={{ fontSize: 13, color: "var(--high)", fontWeight: 600, marginTop: 4 }}>
                                 {formatCountInWords(item.open_anomaly_count, "update")} to review
+                              </div>
+                              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                                Last check-in: {formatFriendlyDateTime(item.last_checkin, "None yet")}
                               </div>
                             </div>
                             <button
                               type="button"
                               onClick={() => setSelectedUser(item.user_id)}
-                              style={{ padding: "8px 16px", fontSize: 13, minHeight: 36 }}
+                              style={{ padding: "8px 16px", fontSize: 13, minHeight: 36, flexShrink: 0 }}
                             >
                               Review
                             </button>
@@ -1418,14 +1565,39 @@ export default function CaregiverDashboard() {
                     />
                   ) : (
                     <div className="card">
-                      <h2>Your assigned seniors, highest priority first</h2>
-                      <p className="muted">Seniors needing a follow-up appear at the top of this list.</p>
+                      <div className="spread" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
+                        <div>
+                          <h2 style={{ marginBottom: 4 }}>Your assigned seniors, highest priority first</h2>
+                          <p className="muted" style={{ margin: 0 }}>
+                            Seniors needing a follow-up appear at the top of this list.
+                          </p>
+                        </div>
+                        {triage.length > 0 && (
+                          <div style={{ minWidth: 240 }}>
+                            <div className="input-icon-wrapper">
+                              <span className="input-icon-prefix">
+                                <Search size={15} />
+                              </span>
+                              <input
+                                className="input-with-prefix"
+                                value={triageQuery}
+                                onChange={(e) => setTriageQuery(e.target.value)}
+                                placeholder="Filter by senior name..."
+                                aria-label="Filter assigned seniors"
+                                style={{ padding: "8px 12px 8px 36px", fontSize: 13.5 }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                       {isLoadingTriage ? (
                         <LoadingSpinner label="Loading assigned seniors..." />
                       ) : triage.length === 0 ? (
                         <div className="empty-state">
                           No seniors assigned to you yet. Switch to the Grid view to assign seniors to your roster.
                         </div>
+                      ) : filteredTriage.length === 0 ? (
+                        <div className="empty-state">No assigned seniors match that filter.</div>
                       ) : (
                         <div className="table-scroll">
                           <table>
@@ -1439,7 +1611,7 @@ export default function CaregiverDashboard() {
                               </tr>
                             </thead>
                             <tbody>
-                              {triage.map((t) => (
+                              {filteredTriage.map((t) => (
                                 <tr key={t.user_id}>
                                   <td>
                                     <strong>{t.full_name}</strong>
@@ -1486,13 +1658,39 @@ export default function CaregiverDashboard() {
 
               {tab === "notifications" && (
                 <div className="card">
-                  <h2>Recent notifications</h2>
-                  <p className="muted">Live updates when a senior misses a check-in or needs extra care.</p>
+                  <div className="spread" style={{ marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
+                    <div>
+                      <h2 style={{ marginBottom: 4 }}>Recent notifications</h2>
+                      <p className="muted" style={{ margin: 0 }}>
+                        Live updates when a senior misses a check-in or needs extra care.
+                      </p>
+                    </div>
+                    <div className="filter-pills" role="group" aria-label="Filter notifications">
+                      {(
+                        [
+                          ["all", `All (${notifications.length})`],
+                          ["pending", "Needs review"],
+                          ["ack", "Acknowledged"],
+                        ] as const
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`filter-pill ${notifFilter === val ? "active" : ""}`}
+                          onClick={() => setNotifFilter(val)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   {isLoadingNotifs ? (
                     <LoadingSpinner label="Loading notifications..." />
-                  ) : notifications.length === 0 ? (
+                  ) : filteredNotifications.length === 0 ? (
                     <div className="empty-state">
-                      No notifications right now. Everyone is doing well within their normal routine.
+                      {notifications.length === 0
+                        ? "No notifications right now. Everyone is doing well within their normal routine."
+                        : "No notifications match this filter."}
                     </div>
                   ) : (
                     <div className="table-scroll">
@@ -1505,7 +1703,7 @@ export default function CaregiverDashboard() {
                           </tr>
                         </thead>
                         <tbody>
-                          {notifications.map((n) => (
+                          {filteredNotifications.map((n) => (
                             <tr key={n.NotificationID}>
                               <td className="muted" style={{ whiteSpace: "nowrap" }}>
                                 {formatFriendlyDateTime(n.SentAt)}

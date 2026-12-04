@@ -41,8 +41,8 @@ export default function FamilyStatus() {
 
   const isAllClear = status.open_high_severity_alerts === 0;
   const alertSummaryWords = isAllClear
-    ? "All clear — none"
-    : `${formatCountInWords(status.open_high_severity_alerts, "urgent alert")} — care team notified`;
+    ? "All clear, none open"
+    : `${formatCountInWords(status.open_high_severity_alerts, "urgent alert")} (care team notified)`;
 
   return (
     <div className="container">
@@ -138,7 +138,7 @@ export default function FamilyStatus() {
               <Lock size={18} color="var(--primary)" /> Respecting independence
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-              You have read-only access. You'll only see high-priority alerts here — detailed check-in history stays with {status.elder_name}'s caregivers to respect their personal independence and clinical privacy.
+              You have read-only access. You'll only see high-priority alerts here, while detailed check-in history stays with {status.elder_name}'s caregivers to respect their personal independence and privacy.
             </p>
             <div
               style={{

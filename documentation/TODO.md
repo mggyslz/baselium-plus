@@ -162,7 +162,7 @@ accessible experience before adding broad new backend modules:
 - [x] Restrict CORS to configured `CORS_ALLOWED_ORIGINS` (wildcard `*` removed).
 - [x] Require `DB_SSLMODE != disable` and strong `JWT_SECRET` when `ENVIRONMENT=production` (reverse-proxy HTTPS/WSS still required on deployed host).
 - [x] Validate WebSocket origins (`OriginPatterns`) and stop passing bearer JWTs in the WebSocket query string (replaced with single-use `POST /api/notifications/ws-ticket` `?ticket=...`).
-- [ ] Move refresh-token storage out of browser `localStorage` into Secure, HttpOnly, SameSite cookies (CSP and security headers are now enabled on the API; cookie migration requires same-site HTTPS reverse-proxy routing).
+- [ ] Move reRelationship to Seniorfresh-token storage out of browser `localStorage` into Secure, HttpOnly, SameSite cookies (CSP and security headers are now enabled on the API; cookie migration requires same-site HTTPS reverse-proxy routing).
 - [x] Improve anomaly persistence and notification reliability: non-fatal dispatch errors are logged server-side and durable notifications retry automatically via `RetryPending`.
 
 ### P1 — reliability and security hardening before pilot
