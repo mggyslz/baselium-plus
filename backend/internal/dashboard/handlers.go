@@ -73,13 +73,19 @@ func (h *Handler) PaginatedElders(w http.ResponseWriter, r *http.Request) {
 
 	offset := (page - 1) * limit
 
+	whereClause := `a.role = 'elder' AND a.is_active = TRUE`
+	countArgs := []interface{}{}
+	if claims.Role == "caregiver" {
+		whereClause += ` AND EXISTS(SELECT 1 FROM user_caregiver uc WHERE uc.user_id = u.user_id AND uc.caregiver_id = $1 AND uc.is_active = TRUE)`
+		countArgs = append(countArgs, claims.ProfileID)
+	}
+
 	var total int
 	err := h.DB.QueryRow(`
 		SELECT COUNT(*) 
 		FROM users u
 		JOIN accounts a ON a.account_id = u.account_id
-		WHERE a.role = 'elder' AND a.is_active = TRUE
-	`).Scan(&total)
+		WHERE `+whereClause, countArgs...).Scan(&total)
 	if err != nil {
 		http.Error(w, `{"error":"db error counting elders"}`, http.StatusInternalServerError)
 		return
@@ -96,10 +102,10 @@ func (h *Handler) PaginatedElders(w http.ResponseWriter, r *http.Request) {
 		       (SELECT COUNT(*) FROM anomalies a WHERE a.user_id = u.user_id AND a.is_resolved = FALSE AND COALESCE(a.review_status, '') <> 'false_positive') AS open_count,
 		       (SELECT a.severity FROM anomalies a WHERE a.user_id = u.user_id AND a.is_resolved = FALSE
 		          ORDER BY CASE a.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC LIMIT 1) AS top_sev,
-		       CASE WHEN $2 = 'caregiver' THEN EXISTS(SELECT 1 FROM user_caregiver uc WHERE uc.user_id = u.user_id AND uc.caregiver_id = $1 AND uc.is_active = TRUE) ELSE FALSE END AS is_assigned
+		       CASE WHEN $2 = 'caregiver' THEN TRUE ELSE FALSE END AS is_assigned
 		FROM users u
 		JOIN accounts a ON a.account_id = u.account_id
-		WHERE a.role = 'elder' AND a.is_active = TRUE
+		WHERE `+whereClause+`
 		ORDER BY u.user_id ASC
 		LIMIT $3 OFFSET $4
 	`, claims.ProfileID, claims.Role, limit, offset)

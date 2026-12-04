@@ -67,7 +67,12 @@ func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, counts)
 }
 func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query(`SELECT account_id,email,role,is_active,created_at FROM accounts ORDER BY created_at DESC LIMIT 200`)
+	rows, err := h.DB.Query(`
+		SELECT a.account_id, a.email, a.role, a.is_active, a.created_at,
+		       COALESCE(c.caregiver_id, 0)
+		FROM accounts a
+		LEFT JOIN caregivers c ON c.account_id = a.account_id
+		ORDER BY a.created_at DESC LIMIT 200`)
 	if err != nil {
 		http.Error(w, `{"error":"db error"}`, 500)
 		return
@@ -78,11 +83,12 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 		Email, Role string
 		Active      bool   `json:"active"`
 		CreatedAt   string `json:"created_at"`
+		CaregiverID int    `json:"caregiver_id,omitempty"`
 	}
 	out := []row{}
 	for rows.Next() {
 		var x row
-		if rows.Scan(&x.AccountID, &x.Email, &x.Role, &x.Active, &x.CreatedAt) == nil {
+		if rows.Scan(&x.AccountID, &x.Email, &x.Role, &x.Active, &x.CreatedAt, &x.CaregiverID) == nil {
 			out = append(out, x)
 		}
 	}

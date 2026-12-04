@@ -1,5 +1,5 @@
 // Package anomaly implements deviation detection and severity classification
-// per DECISIONS.md D5. Lives separately from internal/baseline per the
+// per DECISIONS.md D5/D18. Lives separately from internal/baseline per the
 // coding rule "anomaly logic lives only in internal/anomaly and
 // internal/baseline — no anomaly-detection math inline in handlers."
 package anomaly
@@ -19,8 +19,10 @@ const (
 	deviationThresholdStddevs = baseline.DeviationThreshold
 	sustainedDays             = 3
 	escalationDays            = 5
-	frequencyDropThreshold    = 0.5 // checkin_frequency below this vs. prior baseline = flagged
-	missedCheckinHighHours    = 24  // D5: any missed check-in >24h is auto-high
+	frequencyDropThreshold    = 0.5 // fallback when historical frequency baseline is unavailable
+	missedCheckinTier1Hours   = 24  // Tier 1: gentle/medium reminder after 24h
+	missedCheckinTier2Hours   = 48  // Tier 2: high priority caregiver alert after 48h
+	missedCheckinTier3Hours   = 72  // Tier 3: urgent follow-up escalation after 72h
 )
 
 type Anomaly struct {
@@ -34,13 +36,12 @@ type Anomaly struct {
 	DeviationMagnitude float64
 	DurationDays       int
 	TrendDirection     string
+	EscalationTier     int
 	Reason             string // human-readable explainable reason
 }
 
-// DetectForCheckin recomputes the baseline (if the elder has enough history
-// and it's stale) and evaluates the new check-in against it. Returns any
-// anomalies raised (usually 0 or 1, occasionally more if multiple metrics
-// deviate at once).
+// DetectForCheckin recomputes the baseline if missing and evaluates the new
+// check-in against it. Returns any anomalies raised.
 func DetectForCheckin(db *sql.DB, userID, checkinID int) ([]Anomaly, error) {
 	bl, err := baseline.GetActive(db, userID)
 	if err != nil {
@@ -79,13 +80,8 @@ func DetectForCheckin(db *sql.DB, userID, checkinID int) ([]Anomaly, error) {
 			float64(activity), bl.AvgActivity, bl.StddevActivity, consecutiveDeviatingDays(db, userID, "activity", bl)); a != nil {
 			found = append(found, *a)
 		}
-		if bl.CheckinFrequency < frequencyDropThreshold {
-			found = append(found, Anomaly{
-				UserID: userID, BaselineID: bl.BaselineID, CheckinID: &checkinID,
-				AnomalyType: "frequency_deviation", Severity: severityForFrequency(bl.CheckinFrequency),
-				DeviationMetric: "checkin_frequency", DeviationMagnitude: bl.CheckinFrequency, DurationDays: baseline.WindowDays,
-				Reason: fmt.Sprintf("Check-in frequency dropped to %.0f%% of expected over the last %d days.", bl.CheckinFrequency*100, baseline.WindowDays),
-			})
+		if a := checkFrequencyDeviation(db, userID, bl, checkinID); a != nil {
+			found = append(found, *a)
 		}
 	}
 
@@ -97,6 +93,54 @@ func DetectForCheckin(db *sql.DB, userID, checkinID int) ([]Anomaly, error) {
 	return found, nil
 }
 
+// checkFrequencyDeviation aligns frequency_deviation with D18's z-score model
+// when historical frequency records exist, falling back to fixed threshold when
+// insufficient historical weeks exist.
+func checkFrequencyDeviation(db *sql.DB, userID int, bl *baseline.Baseline, checkinID int) *Anomaly {
+	var priorMean float64
+	var priorCount int
+	_ = db.QueryRow(
+		`SELECT COALESCE(AVG(checkin_frequency), 0), COUNT(*)
+		 FROM behavioral_baselines
+		 WHERE user_id = $1 AND is_active = FALSE AND is_cold_start = FALSE`,
+		userID,
+	).Scan(&priorMean, &priorCount)
+
+	if priorCount >= 2 && priorMean > 0 {
+		return scoreFrequencyZ(userID, bl.BaselineID, checkinID, bl.CheckinFrequency, priorMean, bl.StddevFrequency)
+	}
+	if bl.CheckinFrequency < frequencyDropThreshold {
+		return &Anomaly{
+			UserID: userID, BaselineID: bl.BaselineID, CheckinID: &checkinID,
+			AnomalyType: "frequency_deviation", Severity: severityForFrequency(bl.CheckinFrequency),
+			DeviationMetric: "checkin_frequency", DeviationMagnitude: round2(bl.CheckinFrequency),
+			DurationDays: baseline.WindowDays, EscalationTier: 1,
+			Reason: fmt.Sprintf("Check-in frequency dropped to %.0f%% of expected over the last %d days.", bl.CheckinFrequency*100, baseline.WindowDays),
+		}
+	}
+	return nil
+}
+
+// scoreFrequencyZ scores a drop in check-in frequency using D18's z-score rule.
+func scoreFrequencyZ(userID, baselineID, checkinID int, currentFreq, meanFreq, stddevFreq float64) *Anomaly {
+	if currentFreq >= meanFreq {
+		return nil
+	}
+	magnitude := (meanFreq - currentFreq) / math.Max(stddevFreq, baseline.FreqStddevFloor)
+	if magnitude < deviationThresholdStddevs {
+		return nil
+	}
+	severity := classifySeverity(magnitude, baseline.WindowDays)
+	return &Anomaly{
+		UserID: userID, BaselineID: baselineID, CheckinID: &checkinID,
+		AnomalyType: "frequency_deviation", Severity: severity,
+		DeviationMetric: "checkin_frequency", DeviationMagnitude: round2(magnitude),
+		DurationDays: baseline.WindowDays, EscalationTier: 1,
+		Reason: fmt.Sprintf("Check-in frequency deviated %.1f std devs below the elder's typical %.0f%% rate (now %.0f%%).",
+			magnitude, meanFreq*100, currentFreq*100),
+	}
+}
+
 func checkDeviation(userID, baselineID, checkinID int, anomalyType, metric string, value, mean, stddev float64, duration int) *Anomaly {
 	magnitude := math.Abs(value-mean) / math.Max(stddev, baseline.StddevFloor)
 	if magnitude < deviationThresholdStddevs || duration < sustainedDays {
@@ -106,7 +150,7 @@ func checkDeviation(userID, baselineID, checkinID int, anomalyType, metric strin
 	return &Anomaly{
 		UserID: userID, BaselineID: baselineID, CheckinID: &checkinID,
 		AnomalyType: anomalyType, Severity: severity,
-		DeviationMetric: metric, DeviationMagnitude: round2(magnitude), DurationDays: duration,
+		DeviationMetric: metric, DeviationMagnitude: round2(magnitude), DurationDays: duration, EscalationTier: 1,
 		Reason: fmt.Sprintf("%s deviated %.1f std devs from the %d-day baseline (mean %.1f), sustained %d day(s).",
 			metric, magnitude, baseline.WindowDays, mean, duration),
 	}
@@ -120,7 +164,7 @@ func checkColdStartDeviation(userID, baselineID, checkinID int, anomalyType, met
 	return &Anomaly{
 		UserID: userID, BaselineID: baselineID, CheckinID: &checkinID,
 		AnomalyType: anomalyType, Severity: classifySeverity(magnitude, 1),
-		DeviationMetric: metric, DeviationMagnitude: round2(magnitude), DurationDays: 1,
+		DeviationMetric: metric, DeviationMagnitude: round2(magnitude), DurationDays: 1, EscalationTier: 1,
 		Reason: fmt.Sprintf("Cold-start precaution: %s deviated %.1f std devs from the current baseline (mean %.1f).", metric, magnitude, mean),
 	}
 }
@@ -193,8 +237,26 @@ func consecutiveDeviatingDays(db *sql.DB, userID int, metric string, bl *baselin
 	return streak
 }
 
-// RecordMissedCheckin flags a missed check-in. D5: any missed check-in >24h
-// is automatically high severity, regardless of the elder's baseline.
+// missedCheckinTier classifies missed check-ins into progressive escalation tiers:
+// Tier 1 (24-48h): medium alert; Tier 2 (48-72h): high alert; Tier 3 (>72h): urgent escalation.
+func missedCheckinTier(hoursSinceLast float64) (tier int, severity string, durationDays int) {
+	durationDays = int(hoursSinceLast / 24)
+	if durationDays < 1 {
+		durationDays = 1
+	}
+	switch {
+	case hoursSinceLast > missedCheckinTier3Hours:
+		return 3, "high", durationDays
+	case hoursSinceLast > missedCheckinTier2Hours:
+		return 2, "high", durationDays
+	case hoursSinceLast > missedCheckinTier1Hours:
+		return 1, "high", durationDays // D5: any missed check-in >24h is high severity
+	default:
+		return 1, "low", 1
+	}
+}
+
+// RecordMissedCheckin flags a missed check-in with tier metadata.
 func RecordMissedCheckin(db *sql.DB, userID int, hoursSinceLast float64) (*Anomaly, error) {
 	bl, err := baseline.GetActive(db, userID)
 	if err != nil {
@@ -204,16 +266,17 @@ func RecordMissedCheckin(db *sql.DB, userID int, hoursSinceLast float64) (*Anoma
 	if bl != nil {
 		baselineID = bl.BaselineID
 	}
-	severity := "low"
-	if hoursSinceLast > missedCheckinHighHours {
-		severity = "high"
+	tier, severity, days := missedCheckinTier(hoursSinceLast)
+	reason := fmt.Sprintf("No check-in for %.0f hours (escalation tier %d).", hoursSinceLast, tier)
+	if tier == 3 {
+		reason = fmt.Sprintf("No check-in for %.0f hours (urgent tier 3 follow-up recommended).", hoursSinceLast)
 	}
 	a := &Anomaly{
 		UserID: userID, BaselineID: baselineID,
 		AnomalyType: "missed_checkin", Severity: severity,
 		DeviationMetric: "hours_since_last_checkin", DeviationMagnitude: round2(hoursSinceLast),
-		DurationDays: 1,
-		Reason:       fmt.Sprintf("No check-in for %.0f hours.", hoursSinceLast),
+		DurationDays: days, EscalationTier: tier,
+		Reason: reason,
 	}
 	if err := persist(db, a); err != nil {
 		return nil, err
@@ -221,13 +284,23 @@ func RecordMissedCheckin(db *sql.DB, userID int, hoursSinceLast float64) (*Anoma
 	return a, nil
 }
 
-// EnsureMissedCheckin records one open missed-check-in anomaly per lapse.
-// The daily worker can call this safely without sending duplicate alerts.
+// EnsureMissedCheckin records or escalates one open missed-check-in anomaly per
+// lapse. It only returns an anomaly when newly created or escalated to a higher tier.
 func EnsureMissedCheckin(db *sql.DB, userID int, hoursSinceLast float64) (*Anomaly, error) {
-	var existing int
-	err := db.QueryRow(`SELECT anomaly_id FROM anomalies WHERE user_id = $1 AND anomaly_type = 'missed_checkin' AND is_resolved = FALSE ORDER BY detected_at DESC LIMIT 1`, userID).Scan(&existing)
+	var existingID, existingTier int
+	err := db.QueryRow(
+		`SELECT anomaly_id, COALESCE(escalation_tier, 1)
+		 FROM anomalies
+		 WHERE user_id = $1 AND anomaly_type = 'missed_checkin' AND is_resolved = FALSE
+		 ORDER BY detected_at DESC LIMIT 1`,
+		userID,
+	).Scan(&existingID, &existingTier)
 	if err == nil {
-		return nil, nil
+		newTier, _, _ := missedCheckinTier(hoursSinceLast)
+		if newTier <= existingTier {
+			return nil, nil
+		}
+		return RecordMissedCheckin(db, userID, hoursSinceLast)
 	}
 	if err != sql.ErrNoRows {
 		return nil, err
@@ -236,6 +309,9 @@ func EnsureMissedCheckin(db *sql.DB, userID int, hoursSinceLast float64) (*Anoma
 }
 
 func persist(db *sql.DB, a *Anomaly) error {
+	if a.EscalationTier == 0 {
+		a.EscalationTier = 1
+	}
 	// One open anomaly represents one ongoing condition. Updating it preserves
 	// its history while preventing repeated worker/check-in executions from
 	// creating alert storms.
@@ -244,7 +320,18 @@ func persist(db *sql.DB, a *Anomaly) error {
 	err := db.QueryRow(`SELECT anomaly_id, COALESCE(deviation_magnitude, 0) FROM anomalies WHERE user_id = $1 AND anomaly_type = $2 AND is_resolved = FALSE ORDER BY detected_at DESC LIMIT 1`, a.UserID, a.AnomalyType).Scan(&existingID, &previousMagnitude)
 	if err == nil {
 		a.TrendDirection = trendDirection(previousMagnitude, a.DeviationMagnitude)
-		_, err = db.Exec(`UPDATE anomalies SET baseline_id=$2, checkin_id=$3, severity=CASE WHEN $4='high' OR (severity='low' AND $4='medium') THEN $4 ELSE severity END, deviation_metric=$5, deviation_magnitude=$6, duration_days=GREATEST(duration_days, $7), trend_direction=$8, detected_at=now() WHERE anomaly_id=$1`, existingID, nullableBaselineID(a.BaselineID), a.CheckinID, a.Severity, a.DeviationMetric, a.DeviationMagnitude, a.DurationDays, a.TrendDirection)
+		_, err = db.Exec(
+			`UPDATE anomalies
+			 SET baseline_id=$2, checkin_id=$3,
+			     severity=CASE WHEN $4='high' OR (severity='low' AND $4='medium') THEN $4 ELSE severity END,
+			     deviation_metric=$5, deviation_magnitude=$6,
+			     duration_days=GREATEST(duration_days, $7), trend_direction=$8,
+			     escalation_tier=GREATEST(COALESCE(escalation_tier, 1), $9),
+			     detected_at=now()
+			 WHERE anomaly_id=$1`,
+			existingID, nullableBaselineID(a.BaselineID), a.CheckinID, a.Severity,
+			a.DeviationMetric, a.DeviationMagnitude, a.DurationDays, a.TrendDirection, a.EscalationTier,
+		)
 		a.AnomalyID = existingID
 		return err
 	}
@@ -258,9 +345,9 @@ func persist(db *sql.DB, a *Anomaly) error {
 	}
 	a.TrendDirection = "stable"
 	err = db.QueryRow(
-		`INSERT INTO anomalies (user_id, baseline_id, checkin_id, anomaly_type, severity, deviation_metric, deviation_magnitude, duration_days, trend_direction)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING anomaly_id`,
-		a.UserID, baselineID, a.CheckinID, a.AnomalyType, a.Severity, a.DeviationMetric, a.DeviationMagnitude, a.DurationDays, a.TrendDirection,
+		`INSERT INTO anomalies (user_id, baseline_id, checkin_id, anomaly_type, severity, deviation_metric, deviation_magnitude, duration_days, trend_direction, escalation_tier)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING anomaly_id`,
+		a.UserID, baselineID, a.CheckinID, a.AnomalyType, a.Severity, a.DeviationMetric, a.DeviationMagnitude, a.DurationDays, a.TrendDirection, a.EscalationTier,
 	).Scan(&a.AnomalyID)
 	return err
 }

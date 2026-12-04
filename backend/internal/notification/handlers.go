@@ -23,6 +23,22 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+// IssueWSTicket issues a short-lived single-use ticket for WebSocket upgrades
+// so bearer JWTs are never placed in query strings.
+func (h *Handler) IssueWSTicket(w http.ResponseWriter, r *http.Request) {
+	claims := auth.FromContext(r.Context())
+	if defaultHub == nil {
+		http.Error(w, `{"error":"live notification hub unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
+	ticket, err := defaultHub.IssueTicket(claims.ProfileID)
+	if err != nil {
+		http.Error(w, `{"error":"could not issue ticket"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"ticket": ticket})
+}
+
 type ackRequest struct {
 	AnomalyID int `json:"anomaly_id"`
 }

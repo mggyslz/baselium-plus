@@ -7,3 +7,4 @@ frontend/dist/
 .DS_Store
 query
 reset-pg-password.ps1
+documentation/Cea_SE2_BSCS4A.pdf

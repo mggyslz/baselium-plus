@@ -8,13 +8,20 @@ export function StandardLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
 
   const userInitial = (session?.full_name || session?.email || "U")[0].toUpperCase();
-  const roleDisplay = session?.role === "elder" ? "Senior" : session?.role === "family" ? "Family Viewer" : session?.role;
+  const roleDisplay =
+    session?.role === "elder"
+      ? "Senior"
+      : session?.role === "family"
+      ? "Family Circle"
+      : session?.role;
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-brand">
-          <HeartPulse size={24} color="var(--primary)" />
+          <span className="brand-logo-mark" aria-hidden="true">
+            <HeartPulse size={20} />
+          </span>
           <h1>
             Baselium+
             <span className="topbar-brand-badge">{roleDisplay}</span>
@@ -32,10 +39,10 @@ export function StandardLayout({ children }: { children: ReactNode }) {
               logout();
               navigate("/login");
             }}
-            style={{ padding: "7px 12px", fontSize: 13 }}
+            style={{ padding: "8px 16px", fontSize: 14 }}
             aria-label="Log out"
           >
-            <LogOut size={15} />
+            <LogOut size={16} />
             <span>Log out</span>
           </button>
         </div>

@@ -112,13 +112,11 @@ describe("AccessManagement", () => {
     ).toBeInTheDocument();
   });
 
-  it("assigns an elder and reports success", async () => {
+  it("shows the admin-controlled caregiver assignment policy", async () => {
     render(<AccessManagement token={TOKEN} />);
-    await waitFor(() => screen.getByRole("combobox", { name: "Elder user ID to assign" }));
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Elder user ID to assign" }), "1");
-    await userEvent.click(screen.getByRole("button", { name: "Assign elder" }));
-    expect(assignSpy).toHaveBeenCalledWith(TOKEN, 1);
-    expect(await screen.findByText("Elder assigned successfully.")).toBeInTheDocument();
+    expect(await screen.findByText(/Caregiver Assignment Policy/i)).toBeInTheDocument();
+    expect(screen.getByText(/assigned by an administrator/i)).toBeInTheDocument();
+    expect(assignSpy).not.toHaveBeenCalled();
   });
 
   it("grants family access with the collected payload", async () => {

@@ -49,7 +49,15 @@ func main() {
 		} else if day <= 4 {
 			mood, activity = 1, 1
 		}
-		if _, err := conn.Exec(`INSERT INTO check_ins (user_id,checkin_time,mood,activity_level,notes) VALUES($1,$2,$3,$4,$5)`, *userID, time.Now().AddDate(0, 0, -day), mood, activity, "synthetic "+*scenario+" check-in"); err != nil {
+		checkinTime := time.Now().AddDate(0, 0, -day)
+		checkinDate := checkinTime.UTC().Format("2006-01-02")
+		if _, err := conn.Exec(
+			`INSERT INTO check_ins (user_id, checkin_time, checkin_date, mood, activity_level, notes, synced_at, sync_status)
+			 VALUES ($1, $2, $3::date, $4, $5, $6, now(), 'synced')
+			 ON CONFLICT (user_id, checkin_date) DO UPDATE
+			 SET mood = EXCLUDED.mood, activity_level = EXCLUDED.activity_level, notes = EXCLUDED.notes, checkin_time = EXCLUDED.checkin_time, updated_at = now()`,
+			*userID, checkinTime, checkinDate, mood, activity, "synthetic "+*scenario+" check-in",
+		); err != nil {
 			log.Fatal(err)
 		}
 	}

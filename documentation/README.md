@@ -35,7 +35,8 @@ internal/
 ├── notification/  # WebSocket, retry logic (FCM deferred)
 ├── dashboard/     # trends, triage view, reports
 ├── family/        # read-only access grant/revoke
-└── audit/         # audit_logs (Data Privacy Act compliance)
+├── healthnote/    # caregiver health notes linked to elders/alerts
+└── db/            # PostgreSQL connection helper
 ```
 
 ## Entity-Relationship Diagram
@@ -125,13 +126,16 @@ erDiagram
         int checkin_id PK
         int user_id FK
         timestamp checkin_time
+        date checkin_date "unique per user_id + date"
         int mood "1-5"
         int activity_level "1-5"
         text notes
         text context_note
         boolean is_missed
         varchar sync_status
+        timestamp synced_at
         timestamp created_at
+        timestamp updated_at
     }
 
     BEHAVIORAL_BASELINES {
@@ -142,8 +146,10 @@ erDiagram
         float stddev_mood
         float stddev_activity
         float checkin_frequency "fraction of expected checkins submitted"
+        float stddev_frequency "historical weekly frequency stddev"
         int sample_size
         int period_days
+        boolean is_cold_start
         boolean is_active
         timestamp computed_at
     }
@@ -158,6 +164,9 @@ erDiagram
         varchar deviation_metric
         float deviation_magnitude "in stddevs"
         int duration_days
+        varchar trend_direction "worsening, stable, improving"
+        varchar review_status "reviewed, false_positive"
+        int escalation_tier "1-3"
         timestamp detected_at
         boolean is_resolved
     }
@@ -219,7 +228,7 @@ erDiagram
     }
 ```
 
-**Schema vs. proposal ERD (Fig. 6):** the proposal's ERD has 12 tables. This schema has 15 — it adds `refresh_tokens`, `login_failures` and `notification_delivery_attempts` (security and delivery-evidence tables) plus delivery columns on `notifications`. Two proposal columns are **not yet in the schema**: `check_ins.checkin_date` (with a unique user + date constraint) and `check_ins.synced_at`. See D20 and `TODO.md` ("Paper alignment").
+**Schema vs. proposal ERD (Fig. 6):** the proposal's ERD has 12 tables. This schema has 15 — it adds `refresh_tokens`, `login_failures` and `notification_delivery_attempts` (security and delivery-evidence tables) plus delivery columns on `notifications` and sync/refinement columns (`check_ins.checkin_date`, `check_ins.synced_at`, `health_notes.anomaly_id`, `behavioral_baselines.stddev_frequency`). See D20 and `TODO.md`.
 
 The raw source of truth for this schema (DBML format, used to generate the actual Postgres migrations) lives in `schema.dbml` — edit that file if you're going to run migrations, and update this Mermaid block to match so the docs don't drift.
 

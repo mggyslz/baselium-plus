@@ -27,21 +27,11 @@ type grantRequest struct {
 	Relationship string `json:"relationship"`
 }
 
-// Assign links the authenticated caregiver to an existing elder.
+// Assign is disabled for caregiver self-assignment (P0 privacy rule):
+// caregiver-elder assignments are managed exclusively by administrators via
+// POST /api/admin/assign.
 func (h *Handler) Assign(w http.ResponseWriter, r *http.Request) {
-	claims := auth.FromContext(r.Context())
-	var req assignRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ElderUserID < 1 {
-		http.Error(w, `{"error":"valid elder_user_id required"}`, http.StatusBadRequest)
-		return
-	}
-	_, err := h.DB.Exec(`INSERT INTO user_caregiver (user_id, caregiver_id) VALUES ($1,$2) ON CONFLICT (user_id, caregiver_id) DO UPDATE SET is_active = TRUE`, req.ElderUserID, claims.ProfileID)
-	if err != nil {
-		http.Error(w, `{"error":"could not assign elder"}`, http.StatusBadRequest)
-		return
-	}
-	h.DB.Exec(`INSERT INTO audit_logs (account_id, action, target_type, target_id) VALUES ($1,'assign_elder','user',$2)`, claims.AccountID, req.ElderUserID)
-	w.WriteHeader(http.StatusNoContent)
+	http.Error(w, `{"error":"caregiver assignments are managed by an administrator"}`, http.StatusForbidden)
 }
 
 // Grant creates a family account and grants it read-only access to an elder

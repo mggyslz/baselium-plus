@@ -2,8 +2,13 @@ package notification
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,13 +29,93 @@ type client struct {
 	mu   sync.Mutex
 }
 
-// Hub keeps active browser connections grouped by caregiver profile ID.
-type Hub struct {
-	mu      sync.RWMutex
-	clients map[int]map[*client]struct{}
+type wsTicket struct {
+	caregiverID int
+	expiresAt   time.Time
 }
 
-func NewHub() *Hub { return &Hub{clients: make(map[int]map[*client]struct{})} }
+// Hub keeps active browser connections grouped by caregiver profile ID and
+// manages short-lived single-use connection tickets so JWTs stay out of URLs.
+type Hub struct {
+	mu             sync.RWMutex
+	clients        map[int]map[*client]struct{}
+	tickets        map[string]wsTicket
+	allowedOrigins []string
+}
+
+func NewHub() *Hub {
+	return &Hub{
+		clients:        make(map[int]map[*client]struct{}),
+		tickets:        make(map[string]wsTicket),
+		allowedOrigins: []string{"http://localhost:5173", "http://127.0.0.1:5173"},
+	}
+}
+
+// SetAllowedOrigins configures allowed WebSocket Origin hosts/URLs.
+func (h *Hub) SetAllowedOrigins(origins []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(origins) > 0 {
+		h.allowedOrigins = origins
+	}
+}
+
+// IssueTicket mints a 30-second single-use ticket bound to a caregiver profile.
+func (h *Hub) IssueTicket(caregiverID int) (string, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	ticket := hex.EncodeToString(raw)
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k, v := range h.tickets {
+		if now.After(v.expiresAt) {
+			delete(h.tickets, k)
+		}
+	}
+	h.tickets[ticket] = wsTicket{caregiverID: caregiverID, expiresAt: now.Add(30 * time.Second)}
+	return ticket, nil
+}
+
+// ConsumeTicket validates and immediately burns a single-use WS ticket.
+func (h *Hub) ConsumeTicket(ticket string) (int, bool) {
+	if ticket == "" {
+		return 0, false
+	}
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	entry, ok := h.tickets[ticket]
+	if !ok {
+		return 0, false
+	}
+	delete(h.tickets, ticket)
+	if now.After(entry.expiresAt) {
+		return 0, false
+	}
+	return entry.caregiverID, true
+}
+
+func (h *Hub) originPatterns() []string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	patterns := make([]string, 0, len(h.allowedOrigins))
+	for _, o := range h.allowedOrigins {
+		o = strings.TrimSpace(o)
+		if o == "" || o == "*" {
+			continue
+		}
+		if u, err := url.Parse(o); err == nil && u.Host != "" {
+			patterns = append(patterns, u.Host)
+		} else {
+			patterns = append(patterns, o)
+		}
+	}
+	return patterns
+}
+
 func (h *Hub) add(id int, c *client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -75,22 +160,30 @@ func (h *Hub) Publish(caregiverID int, alert LiveAlert) bool {
 	return accepted
 }
 
-// ServeHTTP authenticates before upgrade. Browser WebSocket APIs cannot set
-// Authorization, so the existing short-lived JWT is sent as ?token=.
+// ServeHTTP authenticates via short-lived single-use ?ticket= (never placing
+// bearer JWTs in query strings by default) and validates Origin.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	claims, err := auth.ParseToken(r.URL.Query().Get("token"))
-	if err != nil || claims.Role != "caregiver" {
-		http.Error(w, `{"error":"caregiver JWT required"}`, http.StatusUnauthorized)
+	caregiverID, ok := h.ConsumeTicket(r.URL.Query().Get("ticket"))
+	if !ok && os.Getenv("ALLOW_LEGACY_WS_QUERY_TOKEN") == "true" {
+		if claims, err := auth.ParseToken(r.URL.Query().Get("token")); err == nil && claims.Role == "caregiver" {
+			caregiverID = claims.ProfileID
+			ok = true
+		}
+	}
+	if !ok {
+		http.Error(w, `{"error":"valid caregiver WebSocket ticket required"}`, http.StatusUnauthorized)
 		return
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		OriginPatterns: h.originPatterns(),
+	})
 	if err != nil {
 		return
 	}
 	c := &client{conn: conn}
-	h.add(claims.ProfileID, c)
+	h.add(caregiverID, c)
 	defer func() {
-		h.remove(claims.ProfileID, c)
+		h.remove(caregiverID, c)
 		_ = conn.Close(websocket.StatusNormalClosure, "dashboard disconnected")
 	}()
 	for {

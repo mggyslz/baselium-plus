@@ -84,11 +84,15 @@ describe("ElderCheckin", () => {
     const submitBtn = screen.getByRole("button", { name: "Submit Check-in" });
     await userEvent.click(submitBtn);
 
-    expect(submitCheckinSpy).toHaveBeenCalledWith(mockSession.token, {
-      mood: 5,
-      activity_level: 4,
-      notes: "Feeling energetic today!",
-    });
+    expect(submitCheckinSpy).toHaveBeenCalledWith(
+      mockSession.token,
+      expect.objectContaining({
+        mood: 5,
+        activity_level: 4,
+        notes: "Feeling energetic today!",
+        client_timestamp: expect.any(String),
+      })
+    );
 
     expect(await screen.findByText(/Check-in saved successfully!/i)).toBeInTheDocument();
   });

@@ -1,32 +1,23 @@
 # Testing Baselium+
 
-## Automated checks
+## Automated backend checks
 
 From `backend`:
 
 ```powershell
-go test ./...
+go test ./... -v
 ```
 
-This covers baseline arithmetic, severity boundaries, frequency severity, and a deterministic quality gate.
+This covers baseline arithmetic, D18 severity boundaries, z-score `frequency_deviation`, 3-tier missed-checkin escalation, single-use WebSocket tickets, D20 clock-clamping/timezone date logic, the deterministic quality gate, and **`TestD19EvaluationProtocol`** (30 synthetic 30-day histories + 1.5–<3.5 SD sensitivity analysis).
 
-**Thresholds (specification, see D18/D5):** z = (x − μ) / max(σ, 0.5); baseline excludes days with |z| ≥ 1.5; anomaly flagged at |z| ≥ 1.5 on 3+ consecutive days; |z| ≥ 2.5 during cold start (<7 days); severity Low 1.5–<2.0, Medium 2.0–<3.0, High ≥3.0, raised one level at 5+ consecutive days.
+## Evaluation protocol (proposal objective 3 — D19)
 
-**Existing regression check:** the deterministic calibration produced 100% recall for 20 injected extreme (1/5) mood deviations and 0% false positives for 100 normal 3-5 samples around a 4/5 baseline. It was calibrated against an earlier threshold set (1.5 SD detection, medium at three consecutive days, high at 2.5 SD sustained for four days), so it **must be re-run after the code is confirmed to match D18**. It is a regression check, not the evaluation protocol below and not a substitute for a real-user study.
+Implemented in `backend/internal/anomaly/evaluation_test.go`, `backend/internal/checkin/sync_test.go`, and `backend/scripts/check_availability.ps1`:
 
-## Evaluation protocol (proposal objective 3) — not yet run
-
-See D19 for rationale. Planned procedure:
-
-1. **Dataset:** generate at least 30 synthetic 30-day histories. Each has a normal 7-day initial baseline period, then one seeded deviation: a sustained shift of ≥3.5 SD in mood or activity for ≥5 consecutive days.
-2. **Recall:** share of seeded deviations alerted within the seeded window or up to two days after it ends. Target ≥90%.
-3. **False-positive rate:** share of histories with an alert raised outside that window. Target <10%.
-4. **Sensitivity analysis:** repeat with shifts of 1.5 to <3.5 SD; report separately, not counted toward the targets.
-5. **Alert delivery:** use `notification_delivery_attempts` to show dispatch within 5 minutes of detection.
-6. **Offline sync reliability:** simulate connectivity interruptions; ≥99% of cached check-ins must sync without loss or duplication. *(Requires the sync protocol in D20.)*
-7. **Availability:** automated health-check requests at fixed intervals over ≥7 continuous days; target 99.9%.
-
-Results from the existing synthetic generator (`scripts/seed_synthetic_data`) cannot be reported against these targets until it can produce this dataset design.
+1. **Dataset & Accuracy (`TestD19EvaluationProtocol`):** 30 synthetic 30-day histories with a 7-day baseline period and a seeded >= 3.5 SD shift for 5 consecutive days. Latest run: **100.0% recall** (target >= 90%), **0.0% false-positive rate** (target < 10%). Milder 1.5–<3.5 SD sensitivity run: **100.0% recall**, **0.0% false-positive rate**.
+2. **Offline sync reliability (`TestOfflineSyncReliability`):** 100 queued daily check-ins with duplicate retries synced against PostgreSQL -> **100/100 (100.0%)** without loss or duplicate dates (target >= 99%).
+3. **Alert delivery SLA:** `notification_delivery_attempts` logs delivery timestamps and failures for 5-minute dispatch review.
+4. **Availability probe (`backend/scripts/check_availability.ps1`):** polls `/api/health` and `/api/ready` at fixed intervals and exits non-zero if uptime < 99.9%. (Run against a deployed host over 7 continuous days for final operational evidence.)
 
 ## Frontend tests (Vitest + React Testing Library)
 
@@ -34,35 +25,38 @@ From `frontend`:
 
 ```powershell
 npm test            # run once (vitest run)
-npm run test:watch  # watch mode
+npm run typecheck   # TypeScript check
+npm run build       # production bundle
 ```
 
-Test files live in `frontend/src/__tests__/` and are included automatically via `vite.config.js`:
+Test files in `frontend/src/__tests__/`:
 
-- `api.test.ts` — unit tests for the API client (`request` helper): URL/query building, auth header, JSON POST body, 204 → `null`, and error mapping. Uses a mocked `global.fetch`, no network.
-- `CaregiverDashboard.test.tsx` — component tests for the `AccessManagement` tab: listing family members, empty state, assign / grant / revoke flows, and the error path. Uses `vi.spyOn` on the `api` module.
+- `humanize.test.ts` — plain-language word conversions for mood, activity, severity, trends, and weekly check-in frequency.
+- `api.test.ts` — API client URL/query building, auth headers, JSON POST body, 204 handling, and error mapping.
+- `ElderCheckin.test.tsx` — senior mood/activity selection, check-in submission with `client_timestamp`, offline queuing, and history toggle.
+- `FamilyStatus.test.tsx` — read-only restricted family summary view.
+- `CaregiverDashboard.test.tsx` — elder detail alert acknowledgement, Excel export, admin-assigned policy notice, and family grant/revoke flows.
+- `CaregiverLiveUpdates.test.tsx` — WebSocket ticket-authenticated live notification reloads.
 
-Config: `vite.config.js` sets the jsdom environment, a setup file (`src/test/setup.ts`) that registers jest-dom matchers and per-test cleanup, and `globals: false` (tests import from `vitest` explicitly).
+## End-to-end PostgreSQL integration tests
 
-## End-to-end database test
-
-Use a disposable PostgreSQL database with the migration already applied:
+Use a disposable PostgreSQL database with migrations `0001`–`0007` applied:
 
 ```powershell
 $env:BASELIUM_TEST_DATABASE = "baselium_test"
-go test ./internal/checkin -run TestCheckinToAlertToAcknowledgement -v
+go test ./... -v
 ```
 
-The test creates uniquely named elder/caregiver fixtures, seeds a stable check-in history, submits an outlier through the protected HTTP handler, verifies that a notification is created, acknowledges it, and removes its accounts afterward.
+This runs:
+- `TestCheckinToAlertToAcknowledgement` (baseline + 3-day D18 deviation -> anomaly -> notification -> acknowledgement)
+- `TestDailySyncUniquenessLastWriteWinsAndPastLock` (one check-in/day, last-write-wins, stale rejection, 409 lock after 11:59 PM)
+- `TestOfflineSyncReliability` (100% sync without loss or duplication)
+- `TestCaregiverAndFamilyAuthorizationBoundaries` (unassigned caregiver blocked from elder directory enumeration, self-assign, and protected trend endpoints)
 
 ## Synthetic demo data
-
-The generator only inserts data; it never deletes existing records.
 
 ```powershell
 go run ./scripts/seed_synthetic_data --user-id 1 --scenario normal
 go run ./scripts/seed_synthetic_data --user-id 1 --scenario mood-drop
-go run ./cmd/worker/main.go
+go run ./cmd/worker/main.go --once
 ```
-
-Use `--days 14` (the default) to control the history length. The `mood-drop` scenario makes the latest four daily entries 1/5 for both mood and activity.

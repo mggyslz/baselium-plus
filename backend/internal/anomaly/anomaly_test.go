@@ -61,3 +61,33 @@ func TestFrequencySeverity(t *testing.T) {
 		t.Fatalf("frequency .75 = %q, want low", got)
 	}
 }
+
+func TestScoreFrequencyZ(t *testing.T) {
+	// Normal 0.90 frequency with historical 0.95 mean -> no alert.
+	if got := scoreFrequencyZ(1, 1, 1, 0.90, 0.95, 0.05); got != nil {
+		t.Fatalf("mild frequency dip = %#v, want nil", got)
+	}
+	// Sharp drop to 0.30 from 0.95 -> z = (0.95 - 0.30)/0.15 = 4.33 -> high severity.
+	got := scoreFrequencyZ(1, 1, 1, 0.30, 0.95, 0.05)
+	if got == nil {
+		t.Fatal("sharp frequency drop = nil, want anomaly")
+	}
+	if got.Severity != "high" || got.AnomalyType != "frequency_deviation" {
+		t.Fatalf("frequency anomaly = %#v, want high frequency_deviation", got)
+	}
+}
+
+func TestMissedCheckinEscalationTiers(t *testing.T) {
+	tier1, sev1, _ := missedCheckinTier(30)
+	if tier1 != 1 || sev1 != "high" {
+		t.Fatalf("30h tier/sev = %d/%s, want 1/high", tier1, sev1)
+	}
+	tier2, sev2, _ := missedCheckinTier(55)
+	if tier2 != 2 || sev2 != "high" {
+		t.Fatalf("55h tier/sev = %d/%s, want 2/high", tier2, sev2)
+	}
+	tier3, sev3, _ := missedCheckinTier(80)
+	if tier3 != 3 || sev3 != "high" {
+		t.Fatalf("80h tier/sev = %d/%s, want 3/high", tier3, sev3)
+	}
+}

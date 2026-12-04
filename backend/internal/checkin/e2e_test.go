@@ -41,16 +41,24 @@ func TestCheckinToAlertToAcknowledgement(t *testing.T) {
 		t.Fatalf("assign caregiver: %v", err)
 	}
 
-	// A stable history makes a 1/5 submission an obvious deviation. The oldest
-	// sample is over 7 days old, so the baseline is no longer cold-start.
-	for day := 8; day >= 2; day-- {
+	// Seed a 7-day stable history (days 9..3) and compute the active baseline,
+	// then seed two prior deviating days (days 2..1) so today's outlier completes
+	// D18's 3-consecutive-day rule.
+	for day := 9; day >= 3; day-- {
 		mood := 3 + day%2
-		if _, err := conn.Exec(`INSERT INTO check_ins (user_id, checkin_time, mood, activity_level) VALUES ($1, $2, $3, $3)`, elderID, time.Now().AddDate(0, 0, -day), mood); err != nil {
+		ts := time.Now().AddDate(0, 0, -day)
+		if _, err := conn.Exec(`INSERT INTO check_ins (user_id, checkin_time, checkin_date, mood, activity_level) VALUES ($1, $2, $3::date, $4, $4)`, elderID, ts, ts.UTC().Format("2006-01-02"), mood); err != nil {
 			t.Fatalf("seed history: %v", err)
 		}
 	}
 	if _, err := baseline.Compute(conn, elderID); err != nil {
 		t.Fatalf("compute baseline: %v", err)
+	}
+	for day := 2; day >= 1; day-- {
+		ts := time.Now().AddDate(0, 0, -day)
+		if _, err := conn.Exec(`INSERT INTO check_ins (user_id, checkin_time, checkin_date, mood, activity_level) VALUES ($1, $2, $3::date, 1, 1)`, elderID, ts, ts.UTC().Format("2006-01-02")); err != nil {
+			t.Fatalf("seed deviating days: %v", err)
+		}
 	}
 
 	auth.SetSecret("test-secret")

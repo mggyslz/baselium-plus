@@ -13,7 +13,7 @@
 - Comply with the **Data Privacy Act of 2012 (RA 10173)**: encryption in transit/at rest, role-restricted access, audit logging.
 - Stay **hardware-free** — no wearables/sensors, no ML model. Just self-reported check-ins + rolling statistics.
 - Provide an **Admin** interface for account management, caregiver–elder assignment, and audit-log review.
-- Offline-first check-in capture with local caching and automatic sync is a proposal commitment; only a basic web-client offline queue exists today (D20).
+- Offline-first check-in capture with local caching, one-check-in-per-day enforcement, last-write-wins, clock check, 11:59 PM edit locking, and automatic sync on the responsive web client (native mobile app deferred per D20).
 
 ## Architecture
 **4-layer architecture** (per the proposal's Architectural Diagram):
@@ -74,13 +74,12 @@
 - [x] Admin dashboard (account overview, caregiver–elder assignment, audit-log viewer, elder statistics)
 - [x] Refresh-token rotation, login throttling, notification delivery-attempt log
 - [ ] Mobile React Native check-in app (the responsive web check-in screen is available instead)
-- [ ] Offline-first sync protocol per proposal (one check-in/day constraint, last-write-wins, clock sanity check, 11:59 PM lock) — only a basic web offline queue exists
-- [ ] Smartwatch conceptual prototype
-- [ ] Evaluation run per D19 (30 histories, sync reliability, 7-day availability)
-- [ ] Verify `internal/baseline` / `internal/anomaly` against D18 and re-run tests
+- [x] Offline-first sync protocol per proposal (one check-in/day constraint, last-write-wins, 24h clock sanity check, 11:59 PM lock) on web + backend
+- [x] Smartwatch conceptual prototype (high-fidelity preview modal in `ElderCheckinPage.tsx`)
+- [x] Evaluation run per D19 (30 histories: 100% recall / 0% FP, 100% sync reliability; 7-day continuous uptime run requires live hosting)
+- [x] Verify `internal/baseline` / `internal/anomaly` against D18 and re-run tests
 
 ## Known Problems
 > Log issues here as they come up during development.
-- Threshold values documented in earlier `TESTING.md` (medium at 3 days, high at 2.5 SD for 4 days) differed from the proposal's rules; docs now follow the proposal (D18) but the code has not been re-verified.
-- Schema lacks the proposal's `check_ins.checkin_date` / `synced_at` and `health_notes.anomaly_id` (see README note).
-- Caregivers can self-assign elders (`POST /api/caregiver/assign`), whereas the proposal assigns caregivers to elders through the Admin only. Decision pending.
+- Native React Native mobile app and continuous 7-day production uptime monitoring remain deferred to future mobile/deployment phases (see `EVALUATION.md`).
+- Password hashing uses stdlib 100k-round salted SHA-256 while offline from external `golang.org/x/crypto` modules; swap in Argon2id/bcrypt when deploying with external dependencies.

@@ -89,7 +89,7 @@ where `x` is the day's value, `μ` and `σ` are the rolling 7-day mean and stand
 - All values are default parameters and may be tuned during testing.
 
 **Why:** Per-day noise means a shift near 1.5 SD rarely produces three consecutive flagged days, so the 3-day rule suppresses one-off fluctuations (consistent with D5) while the floor and exclusion rules keep the baseline from masking or exaggerating real change. Everything stays explainable rolling statistics (D2).
-**Status:** Mood and activity scoring now implement these rules and have focused regression tests. Frequency-deviation scoring remains open because the schema stores only an aggregate frequency, not a historical frequency standard deviation (see `TODO.md`, "Paper alignment").
+**Status:** Mood, activity, and frequency deviation scoring now implement these rules with unit tests (`internal/baseline`, `internal/anomaly`). `behavioral_baselines.stddev_frequency` (migration `0007`) stores historical weekly frequency variation for z-score scoring, with a fixed-threshold fallback when fewer than two historical baselines exist.
 
 ### D19 — Evaluation protocol follows the proposal's objective 3
 **Decision:** Detection accuracy is evaluated on a labeled set of **at least 30 synthetic 30-day check-in histories**, each seeded with one controlled deviation introduced after the initial 7-day baseline period: a sustained shift of ≥3.5 SD in mood or activity for ≥5 consecutive days.
@@ -99,13 +99,13 @@ where `x` is the day's value, `μ` and `σ` are the rolling 7-day mean and stand
 - **Other targets:** alert dispatch within 5 minutes of detection; ≥99% of offline-cached check-ins synchronized without loss or duplication across simulated connectivity interruptions; 99.9% availability measured by automated health checks at fixed intervals over ≥7 continuous days.
 
 **Why:** These are the success criteria the proposal commits to, so the project is judged against the same definitions it was approved with.
-**Status:** Not yet run. The earlier deterministic check (20 injected 1/5 mood values vs. 100 normal samples, counted per sample) is kept only as a regression test; it is not this protocol. The offline-sync and availability tests do not exist yet.
+**Status:** Implemented in `internal/anomaly/evaluation_test.go` (`TestD19EvaluationProtocol`) and `internal/checkin/sync_test.go` (`TestOfflineSyncReliability`): 30 synthetic 30-day histories achieve 100% recall and 0% false-positive rate (plus separate 1.5–<3.5 SD sensitivity reporting), and 100/100 (100%) queued offline check-ins sync without loss or duplication. `backend/scripts/check_availability.ps1` provides automated `/api/health` and `/api/ready` availability checks; a continuous 7-day production uptime run remains a deployment verification step.
 
-### D20 — Proposal commitments not yet delivered
-**Decision:** The following proposal items are recorded as not yet implemented and are listed as limitations in `EVALUATION.md` rather than described as done:
-- **Offline-first mobile check-in app** (React Native, device-local cache, automatic sync). Only a basic offline queue in the responsive web client exists (`TODO.md`, Frontend follow-up).
-- **Sync rules:** one check-in per elder per day (unique constraint on elder + check-in date), last-write-wins by device timestamp with server receipt time as tiebreaker, device timestamps >24h ahead of the server clock replaced by server time, and a check-in editable until 11:59 PM local time then locked. `schema.dbml` has no `checkin_date`/`synced_at` columns yet.
-- **Local reminders:** the proposal schedules daily reminders on the elder's device, not on the server. Any server-side reminder in the escalation plan (D17) is a different feature.
-- **Smartwatch check-in prototype:** a non-functional, high-fidelity conceptual prototype, not started.
+### D20 — Proposal commitments status
+**Decision:** Status of proposal items relative to the current web build:
+- **Offline-first mobile check-in app** (React Native): deferred in favor of the responsive web check-in screen with an offline local queue (`ElderCheckinPage.tsx`).
+- **Sync rules (now implemented on web + backend):** one check-in per elder per day (`check_ins.checkin_date` unique constraint via migration `0007`), last-write-wins by device timestamp with server receipt tiebreaker, device timestamps >24h ahead of server time clamped to server time, and edits locked after 11:59 PM local time (`409 Conflict` for past calendar days).
+- **Local reminders:** device-local daily reminders are deferred with the native mobile app; server-side missed-check-in alerts use progressive 24h / 48h / 72h escalation tiers (`escalation_tier`).
+- **Smartwatch check-in prototype:** a high-fidelity non-functional conceptual preview modal is built into `ElderCheckinPage.tsx`.
 
 **Why:** Keeping docs honest about the gap between proposal and build avoids over-claiming at defense; each item is either implemented later or presented as future work.

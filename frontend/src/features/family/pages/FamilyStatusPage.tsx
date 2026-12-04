@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../shared/api/client";
 import { useAuth } from "../../auth/auth.context";
-import { HeartHandshake, ShieldCheck, AlertCircle, Clock, CheckCircle2, UserCheck } from "lucide-react";
+import { formatCountInWords, formatFriendlyDateTime } from "../../../shared/utils/humanize";
+import { HeartHandshake, ShieldCheck, AlertCircle, Clock, CheckCircle2, UserCheck, Lock } from "lucide-react";
 
 export default function FamilyStatus() {
   const { session } = useAuth();
@@ -14,10 +15,10 @@ export default function FamilyStatus() {
 
   if (error) {
     return (
-      <div className="container" style={{ maxWidth: 540 }}>
+      <div className="container" style={{ maxWidth: 680 }}>
         <div className="card">
-          <div className="error" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <AlertCircle size={18} />
+          <div className="error" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <AlertCircle size={20} />
             <span>{error}</span>
           </div>
         </div>
@@ -27,11 +28,11 @@ export default function FamilyStatus() {
 
   if (!status) {
     return (
-      <div className="container" style={{ maxWidth: 540 }}>
+      <div className="container" style={{ maxWidth: 680 }}>
         <div className="card">
           <div className="loading-container">
             <span className="spinner" />
-            <span>Loading loved one's status…</span>
+            <span>Loading your loved one's wellness update…</span>
           </div>
         </div>
       </div>
@@ -39,107 +40,123 @@ export default function FamilyStatus() {
   }
 
   const isAllClear = status.open_high_severity_alerts === 0;
+  const alertSummaryWords = isAllClear
+    ? "All clear — none"
+    : `${formatCountInWords(status.open_high_severity_alerts, "urgent alert")} — care team notified`;
 
   return (
-    <div className="container" style={{ maxWidth: 540 }}>
-      {/* Peace of Mind Hero Card */}
-      <div className="card" style={{ padding: "28px 24px" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-          <div>
-            <span className="role-badge" style={{ marginBottom: 6, display: "inline-block" }}>
-              Family Care Circle
-            </span>
-            <h2 style={{ fontSize: 24, margin: 0, color: "var(--text)" }}>{status.elder_name}</h2>
-          </div>
-          <div
-            style={{
-              width: 46,
-              height: 46,
-              borderRadius: "50%",
-              background: "var(--primary-light)",
-              color: "var(--primary)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <HeartHandshake size={24} />
-          </div>
-        </div>
-
-        <div className={`peace-card-hero ${isAllClear ? "good" : "attention"}`}>
-          <div className="peace-card-hero-icon">
-            {isAllClear ? <CheckCircle2 size={24} /> : <AlertCircle size={24} />}
-          </div>
-          <div>
-            <div className="peace-card-hero-title">
-              {isAllClear ? "All is calm and steady" : "Care team is reviewing updates"}
+    <div className="container">
+      <div className="family-desktop-grid">
+        {/* Left Column: Main Peace of Mind Card */}
+        <div className="card" style={{ padding: "30px 28px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
+            <div>
+              <span className="role-badge" style={{ marginBottom: 8, display: "inline-block" }}>
+                Family Care Circle
+              </span>
+              <h2 style={{ fontSize: 26, margin: 0, color: "var(--text)" }}>{status.elder_name}</h2>
             </div>
-            <div className="peace-card-hero-desc">
-              {isAllClear
-                ? "Routine check-ins are normal and no urgent behavioral changes are flagged."
-                : "Caregivers have been alerted and are currently attending to a pattern shift."}
-            </div>
-          </div>
-        </div>
-
-        {/* Status Metrics List */}
-        <div style={{ marginTop: 20 }}>
-          <div className="family-meta-row">
-            <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Clock size={16} color="var(--muted)" /> Last check-in
-            </span>
-            <strong className="family-meta-val">
-              {status.last_checkin
-                ? new Date(status.last_checkin).toLocaleString(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })
-                : "No check-ins logged yet"}
-            </strong>
-          </div>
-
-          <div className="family-meta-row">
-            <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <ShieldCheck size={16} color="var(--muted)" /> Open high-priority alerts
-            </span>
-            <span
-              className="family-meta-val"
+            <div
               style={{
-                color: status.open_high_severity_alerts > 0 ? "var(--high)" : "var(--ok)",
-                display: "inline-flex",
+                width: 52,
+                height: 52,
+                borderRadius: "50%",
+                background: "var(--primary-light)",
+                color: "var(--primary)",
+                border: "2px solid var(--primary-border)",
+                display: "flex",
                 alignItems: "center",
-                gap: 6,
+                justifyContent: "center",
               }}
             >
-              {status.open_high_severity_alerts > 0 ? (
-                <span className="severity high">{status.open_high_severity_alerts}</span>
-              ) : (
-                <span className="severity low" style={{ background: "var(--ok-bg)", color: "var(--ok-text)", borderColor: "var(--ok-border)" }}>
-                  None
-                </span>
-              )}
-            </span>
+              <HeartHandshake size={26} />
+            </div>
+          </div>
+
+          <div className={`peace-card-hero ${isAllClear ? "good" : "attention"}`}>
+            <div className="peace-card-hero-icon">
+              {isAllClear ? <CheckCircle2 size={26} /> : <AlertCircle size={26} />}
+            </div>
+            <div>
+              <div className="peace-card-hero-title">
+                {isAllClear ? "All is calm and steady" : "Care team is reviewing updates"}
+              </div>
+              <div className="peace-card-hero-desc">
+                {isAllClear
+                  ? "Daily check-ins look steady and no urgent changes need your attention right now."
+                  : "Caregivers have been notified and are checking in to make sure everything is okay."}
+              </div>
+            </div>
+          </div>
+
+          {/* Status Metrics List */}
+          <div style={{ marginTop: 22 }}>
+            <div className="family-meta-row">
+              <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Clock size={18} color="var(--primary)" /> Last check-in
+              </span>
+              <strong className="family-meta-val">
+                {formatFriendlyDateTime(status.last_checkin, "No check-ins logged yet")}
+              </strong>
+            </div>
+
+            <div className="family-meta-row">
+              <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <ShieldCheck size={18} color="var(--primary)" /> Open high-priority alerts
+              </span>
+              <span className="family-meta-val">
+                {status.open_high_severity_alerts > 0 ? (
+                  <span className="severity high" style={{ fontSize: 13 }}>
+                    {alertSummaryWords}
+                  </span>
+                ) : (
+                  <span className="status-pill-good" style={{ fontSize: 13 }}>
+                    {alertSummaryWords}
+                  </span>
+                )}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Respectful Privacy Boundary Note */}
-        <div
-          style={{
-            marginTop: 22,
-            padding: 14,
-            background: "#f8fafc",
-            borderRadius: 10,
-            border: "1px solid #f1f5f9",
-            fontSize: 13,
-            color: "var(--muted)",
-            lineHeight: 1.5,
-          }}
-        >
-          <div style={{ fontWeight: 600, color: "#334155", marginBottom: 3, display: "flex", alignItems: "center", gap: 6 }}>
-            <UserCheck size={15} color="var(--primary)" /> Family Viewer Information
+        {/* Right Column: Reassurance & Privacy Note */}
+        <div>
+          <div className="green-summary-card">
+            <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.85, marginBottom: 10 }}>
+              How Baselium+ protects your family
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>
+              Simple updates without invading privacy
+            </div>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, opacity: 0.9 }}>
+              Every day, {status.elder_name} shares how they are feeling. If anything unusual happens, their assigned caregiver reaches out right away.
+            </p>
           </div>
-          You have read-only access. You'll only see high-priority alerts here — detailed check-in history stays with {status.elder_name}'s caregivers to respect their personal independence and clinical privacy.
+
+          <div className="card">
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text)", marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
+              <Lock size={18} color="var(--primary)" /> Respecting independence
+            </div>
+            <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
+              You have read-only access. You'll only see high-priority alerts here — detailed check-in history stays with {status.elder_name}'s caregivers to respect their personal independence and clinical privacy.
+            </p>
+            <div
+              style={{
+                marginTop: 16,
+                paddingTop: 14,
+                borderTop: "1px solid var(--border)",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 13,
+                color: "var(--primary-dark)",
+                fontWeight: 600,
+              }}
+            >
+              <UserCheck size={16} />
+              <span>Care team monitoring active</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>

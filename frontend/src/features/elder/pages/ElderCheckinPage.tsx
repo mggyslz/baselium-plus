@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "../../../shared/api/client";
 import { useAuth } from "../../auth/auth.context";
 import {
+  formatActivityWord,
+  formatCountInWords,
+  formatFriendlyDateTime,
+  formatMoodWord,
+} from "../../../shared/utils/humanize";
+import {
   Frown,
   Meh,
   Smile,
@@ -17,22 +23,26 @@ import {
   ChevronDown,
   ChevronUp,
   WifiOff,
+  HeartHandshake,
+  CalendarHeart,
+  Watch,
+  X,
 } from "lucide-react";
 
 const MOOD_OPTIONS = [
-  { value: 1, label: "Very Low", icon: Frown, color: "#ef4444" },
-  { value: 2, label: "Low", icon: Meh, color: "#f97316" },
-  { value: 3, label: "Okay", icon: Smile, color: "#eab308" },
-  { value: 4, label: "Good", icon: SmilePlus, color: "#0284c7" },
-  { value: 5, label: "Great", icon: Sparkles, color: "#16a34a" },
+  { value: 1, label: "Very Low", icon: Frown, color: "#be123c" },
+  { value: 2, label: "Low", icon: Meh, color: "#b45309" },
+  { value: 3, label: "Okay", icon: Smile, color: "#0f766e" },
+  { value: 4, label: "Good", icon: SmilePlus, color: "#156b3e" },
+  { value: 5, label: "Great", icon: Sparkles, color: "#156b3e" },
 ];
 
 const ACTIVITY_OPTIONS = [
-  { value: 1, label: "Resting", icon: Bed, color: "#64748b" },
-  { value: 2, label: "Light Walk", icon: Footprints, color: "#0284c7" },
-  { value: 3, label: "Moderate", icon: Home, color: "#0d9488" },
-  { value: 4, label: "Active", icon: ActivityIcon, color: "#16a34a" },
-  { value: 5, label: "Very Active", icon: Zap, color: "#8b5cf6" },
+  { value: 1, label: "Resting", icon: Bed, color: "#5c6860" },
+  { value: 2, label: "Light Walk", icon: Footprints, color: "#0f766e" },
+  { value: 3, label: "Moderate", icon: Home, color: "#156b3e" },
+  { value: 4, label: "Active", icon: ActivityIcon, color: "#156b3e" },
+  { value: 5, label: "Very Active", icon: Zap, color: "#156b3e" },
 ];
 
 type CheckinResult = import("../../../shared/types/models").CheckinResult;
@@ -53,6 +63,7 @@ export default function ElderCheckin() {
 
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [pendingQueueLength, setPendingQueueLength] = useState(0);
+  const [showWatchConcept, setShowWatchConcept] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -87,7 +98,7 @@ export default function ElderCheckin() {
         localStorage.setItem("pending_checkins", JSON.stringify(remaining));
         setPendingQueueLength(remaining.length);
       } catch {
-        break; // Stop on first network error
+        break;
       }
     }
     loadHistory();
@@ -149,6 +160,8 @@ export default function ElderCheckin() {
       mood: Number(mood),
       activity_level: Number(activity),
       notes: note,
+      client_timestamp: new Date().toISOString(),
+      timezone_offset_minutes: new Date().getTimezoneOffset(),
     };
 
     if (isOffline || !navigator.onLine) {
@@ -193,235 +206,378 @@ export default function ElderCheckin() {
     return <IconComp size={size} color={opt.color} />;
   }
 
+  const firstName = session?.full_name ? session.full_name.split(" ")[0] : "Friend";
+  const latestCheckin = history.length > 0 ? history[0] : null;
+
   return (
-    <div className="container" style={{ maxWidth: 640 }}>
+    <div className="container">
       {/* Ambient Offline Banner */}
       {(isOffline || !navigator.onLine) && (
         <div className="offline-status-banner" role="status">
-          <WifiOff size={18} style={{ flexShrink: 0 }} />
+          <WifiOff size={20} style={{ flexShrink: 0 }} />
           <div>
-            <strong>You're currently offline.</strong> You can still complete your check-in; we'll save it safely and synchronize it automatically once you're back online.
+            <strong>You are currently offline.</strong> You can still fill out your check-in below — we will keep it safe and send it automatically when your internet reconnects.
           </div>
         </div>
       )}
 
-      <div className="card">
-        <h2 style={{ fontSize: 22, marginBottom: 6 }}>How are you feeling today?</h2>
-        <p className="rating-hint" style={{ marginBottom: 24, fontSize: 14 }}>
-          Select the options that best match your day. Your care team is here to support you.
-        </p>
-
-        <form onSubmit={handleSubmit} className="stack" style={{ maxWidth: "100%", gap: 26 }}>
-          {/* Mood Selector */}
-          <div className="rating-section">
-            <label id="mood-label">1. How is your mood today?</label>
-            <div className="rating-grid" role="radiogroup" aria-labelledby="mood-label">
-              {MOOD_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const isSelected = mood === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    aria-label={`${opt.value} - ${opt.label}`}
-                    className={`rating-btn ${isSelected ? "selected" : ""}`}
-                    onClick={() => setMood(opt.value)}
-                  >
-                    <span className="rating-icon" aria-hidden="true">
-                      <Icon size={32} color={isSelected ? opt.color : "#64748b"} />
-                    </span>
-                    <span className="rating-text">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+      <div className="elder-desktop-grid">
+        {/* Left Primary Column: Daily Check-in Form */}
+        <div className="card" style={{ padding: "30px 28px" }}>
+          <div style={{ marginBottom: 24 }}>
+            <span className="role-badge" style={{ marginBottom: 8, display: "inline-block" }}>
+              Daily Wellness Check-in
+            </span>
+            <h2 style={{ fontSize: 26, margin: "4px 0 8px", color: "var(--text)" }}>
+              How are you feeling today?
+            </h2>
+            <p className="rating-hint">
+              Tap the pictures that match your day, {firstName}. Your care team is always here for you.
+            </p>
           </div>
 
-          {/* Activity Selector */}
-          <div className="rating-section">
-            <label id="activity-label">2. How active were you today?</label>
-            <div className="rating-grid" role="radiogroup" aria-labelledby="activity-label">
-              {ACTIVITY_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const isSelected = activity === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    aria-label={`${opt.value} - ${opt.label}`}
-                    className={`rating-btn ${isSelected ? "selected" : ""}`}
-                    onClick={() => setActivity(opt.value)}
-                  >
-                    <span className="rating-icon" aria-hidden="true">
-                      <Icon size={32} color={isSelected ? opt.color : "#64748b"} />
-                    </span>
-                    <span className="rating-text">{opt.label}</span>
-                  </button>
-                );
-              })}
+          <form onSubmit={handleSubmit} className="stack" style={{ maxWidth: "100%", gap: 28 }}>
+            {/* Mood Selector */}
+            <div className="rating-section">
+              <label id="mood-label">How is your mood today?</label>
+              <div className="rating-grid" role="radiogroup" aria-labelledby="mood-label">
+                {MOOD_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const isSelected = mood === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-label={`${opt.value} - ${opt.label}`}
+                      className={`rating-btn ${isSelected ? "selected" : ""}`}
+                      onClick={() => setMood(opt.value)}
+                    >
+                      <span className="rating-icon" aria-hidden="true">
+                        <Icon size={28} color={isSelected ? "#ffffff" : "#5c6860"} />
+                      </span>
+                      <span className="rating-text">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          {/* Notes Input */}
-          <div className="rating-section">
-            <div className="voice-note-bar">
-              <label htmlFor="checkin-note">3. Anything you'd like to share? (optional)</label>
-              {speechSupported && (
-                <button
-                  type="button"
-                  className={`btn-voice ${isListening ? "listening" : ""}`}
-                  onClick={handleVoiceNote}
-                  title="Speak note"
-                >
-                  <Mic size={14} /> {isListening ? "Listening…" : "Voice Note"}
-                </button>
+            {/* Activity Selector */}
+            <div className="rating-section">
+              <label id="activity-label">How active were you today?</label>
+              <div className="rating-grid" role="radiogroup" aria-labelledby="activity-label">
+                {ACTIVITY_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const isSelected = activity === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-label={`${opt.value} - ${opt.label}`}
+                      className={`rating-btn ${isSelected ? "selected" : ""}`}
+                      onClick={() => setActivity(opt.value)}
+                    >
+                      <span className="rating-icon" aria-hidden="true">
+                        <Icon size={28} color={isSelected ? "#ffffff" : "#5c6860"} />
+                      </span>
+                      <span className="rating-text">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Notes Input */}
+            <div className="rating-section">
+              <div className="voice-note-bar">
+                <label htmlFor="checkin-note">Anything you'd like to share? (optional)</label>
+                {speechSupported && (
+                  <button
+                    type="button"
+                    className={`btn-voice ${isListening ? "listening" : ""}`}
+                    onClick={handleVoiceNote}
+                    title="Speak your note aloud"
+                  >
+                    <Mic size={15} /> {isListening ? "Listening…" : "Speak a Note"}
+                  </button>
+                )}
+              </div>
+              <textarea
+                id="checkin-note"
+                rows={3}
+                placeholder="For example: Went for a gentle walk, had tea in the garden, slept well..."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                style={{ fontSize: 16, padding: 15, minHeight: 94 }}
+              />
+            </div>
+
+            {error && (
+              <div className="error" style={{ fontSize: 15 }}>
+                {error}
+              </div>
+            )}
+
+            <button type="submit" className="submit-btn-large" disabled={submitting}>
+              {submitting ? "Saving Check-in…" : "Submit Check-in"}
+            </button>
+          </form>
+
+          {result && (
+            <div
+              className={`checkin-success-banner ${(result as any).queued ? "queued" : ""}`}
+              role="alert"
+            >
+              <div className="checkin-success-title">
+                <CheckCircle2
+                  size={24}
+                  color={(result as any).queued ? "var(--medium)" : "var(--ok)"}
+                />
+                {(result as any).queued
+                  ? "Check-in queued (offline)!"
+                  : (result as any).updated
+                  ? "Today's check-in updated!"
+                  : "Check-in saved successfully!"}
+              </div>
+              {(result as any).queued ? (
+                <div style={{ marginTop: 6, fontSize: 15 }}>
+                  Your check-in is saved safely on this device and will send automatically when your internet returns.
+                </div>
+              ) : (result as any).updated ? (
+                <div style={{ marginTop: 6, fontSize: 15 }}>
+                  Your check-in for today has been updated. You can still adjust it anytime before 11:59 PM.
+                </div>
+              ) : (
+                <div style={{ marginTop: 6, fontSize: 15 }}>
+                  Thank you for sharing how you feel today! Have a calm and restful day.
+                </div>
               )}
             </div>
-            <textarea
-              id="checkin-note"
-              rows={3}
-              placeholder="e.g. Went for a gentle walk, had tea in the garden, slept well..."
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              style={{ fontSize: 15, padding: 14, minHeight: 88 }}
-            />
+          )}
+        </div>
+
+        {/* Right Column: Friendly Today Summary & Recent History */}
+        <div>
+          <div className="green-summary-card">
+            <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.85, marginBottom: 14 }}>
+              Your check-in summary right now
+            </div>
+            <div className="green-summary-grid two-col">
+              <div className="green-summary-item">
+                <div className="green-summary-icon">
+                  <HeartHandshake size={18} />
+                </div>
+                <div>
+                  <div className="green-summary-label">Selected mood</div>
+                  <div className="green-summary-value">{formatMoodWord(mood)}</div>
+                </div>
+              </div>
+
+              <div className="green-summary-item">
+                <div className="green-summary-icon">
+                  <Footprints size={18} />
+                </div>
+                <div>
+                  <div className="green-summary-label">Selected activity</div>
+                  <div className="green-summary-value">{formatActivityWord(activity)}</div>
+                </div>
+              </div>
+
+              <div className="green-summary-item">
+                <div className="green-summary-icon">
+                  <CalendarHeart size={18} />
+                </div>
+                <div>
+                  <div className="green-summary-label">Last saved check-in</div>
+                  <div className="green-summary-value" style={{ fontSize: 14 }}>
+                    {latestCheckin ? formatFriendlyDateTime(latestCheckin.checkin_time) : "First check-in"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="green-summary-item">
+                <div className="green-summary-icon">
+                  <CheckCircle2 size={18} />
+                </div>
+                <div>
+                  <div className="green-summary-label">Saved check-ins</div>
+                  <div className="green-summary-value" style={{ fontSize: 14 }}>
+                    {history.length === 0 ? "None yet" : formatCountInWords(history.length, "entry", "entries")}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {error && <div className="error" style={{ fontSize: 14 }}>{error}</div>}
-
-          <button type="submit" className="submit-btn-large" disabled={submitting}>
-            {submitting ? "Saving Check-in…" : "Submit Check-in"}
-          </button>
-        </form>
-
-        {result && (
-          <div
-            className={`checkin-success-banner ${(result as any).queued ? "queued" : ""}`}
-            role="alert"
-          >
-            <div className="checkin-success-title">
-              <CheckCircle2
-                size={22}
-                color={(result as any).queued ? "var(--medium)" : "var(--ok)"}
-              />
-              {(result as any).queued
-                ? "Check-in queued (offline)!"
-                : "Check-in saved successfully!"}
+          {pendingQueueLength > 0 && (
+            <div className="card" style={{ backgroundColor: "var(--medium-bg)", borderColor: "var(--medium-border)" }}>
+              <h2
+                style={{
+                  fontSize: 16,
+                  margin: 0,
+                  color: "var(--medium-text)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <ActivityIcon size={18} />
+                {pendingQueueLength} pending check-in{pendingQueueLength > 1 ? "s" : ""}
+              </h2>
+              <p style={{ margin: "6px 0 0", fontSize: 14, color: "var(--medium-text)" }}>
+                Saved safely offline. They will be sent automatically once you reconnect.
+              </p>
             </div>
-            {(result as any).queued ? (
-              <div style={{ marginTop: 6, fontSize: 14 }}>
-                Your check-in has been saved locally and will synchronize automatically when you reconnect to the internet.
-              </div>
-            ) : (
-              <div style={{ marginTop: 6, fontSize: 14 }}>
-                Thank you for completing your daily check-in! Have a wonderful and peaceful day.
+          )}
+
+          {/* History Card */}
+          <div className="card">
+            <button
+              type="button"
+              className="collapsible-header"
+              onClick={() => setIsHistoryOpen((prev) => !prev)}
+              aria-expanded={isHistoryOpen}
+              aria-controls="checkin-history-content"
+            >
+              <h2
+                style={{
+                  fontSize: 18,
+                  margin: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                Your recent check-ins
+                {history.length > 0 && (
+                  <span className="role-badge" style={{ fontSize: 12 }}>
+                    {formatCountInWords(history.length, "saved")}
+                  </span>
+                )}
+              </h2>
+              <span className="muted" style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 600 }}>
+                {isHistoryOpen ? "Hide" : "Show"}
+                {isHistoryOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+              </span>
+            </button>
+
+            {isHistoryOpen && (
+              <div id="checkin-history-content" style={{ marginTop: 18 }}>
+                {history.length === 0 && <div className="empty-state">No check-ins saved yet.</div>}
+                {history.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    {history.map((h) => (
+                      <div
+                        key={h.checkin_id}
+                        style={{
+                          background: "var(--bg)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 14,
+                          padding: "14px 16px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                        }}
+                      >
+                        <div className="spread" style={{ flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: 14, color: "var(--text)" }}>
+                            {formatFriendlyDateTime(h.checkin_time)}
+                          </strong>
+                          <div className="row" style={{ gap: 12 }}>
+                            <span className="row" style={{ gap: 5, fontSize: 14, fontWeight: 600 }}>
+                              {renderMoodIcon(h.mood, 18)}
+                              <span>{formatMoodWord(h.mood)}</span>
+                            </span>
+                            <span className="row" style={{ gap: 5, fontSize: 14, fontWeight: 600 }}>
+                              {renderActivityIcon(h.activity_level, 18)}
+                              <span>{formatActivityWord(h.activity_level)}</span>
+                            </span>
+                          </div>
+                        </div>
+                        {h.notes && (
+                          <div className="elder-quote-box" style={{ padding: "10px 14px", background: "#ffffff", display: "flex", gap: 6, alignItems: "flex-start" }}>
+                            <span className="elder-quote-mark" aria-hidden="true" style={{ fontSize: 18 }}>“</span>
+                            <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>{h.notes}</span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
+
+          {/* Smartwatch Companion Conceptual Prototype (D20) */}
+          <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <h2 style={{ fontSize: 16, margin: 0 }}>Smartwatch Companion (Concept)</h2>
+              <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
+                Preview how daily check-ins would look on a wearable watch screen.
+              </p>
+            </div>
+            <button type="button" className="secondary" onClick={() => setShowWatchConcept(true)}>
+              <Watch size={16} /> Preview Watch
+            </button>
+          </div>
+        </div>
       </div>
 
-      {pendingQueueLength > 0 && (
-        <div className="card" style={{ backgroundColor: "var(--medium-bg)", borderColor: "var(--medium-border)" }}>
-          <h2
-            style={{
-              fontSize: 16,
-              margin: 0,
-              color: "var(--medium-text)",
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <ActivityIcon size={18} />
-            {pendingQueueLength} pending check-in{pendingQueueLength > 1 ? "s" : ""}
-          </h2>
-          <p style={{ margin: "4px 0 0", fontSize: 14, color: "var(--medium-text)" }}>
-            Saved offline. Will synchronize automatically once you are reconnected.
-          </p>
+      {showWatchConcept && (
+        <div className="watch-prototype-overlay" role="dialog" aria-modal="true" aria-label="Smartwatch Concept Preview">
+          <div className="watch-prototype-modal">
+            <div className="spread">
+              <strong style={{ fontSize: 16 }}>Smartwatch Concept</strong>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setShowWatchConcept(false)}
+                aria-label="Close watch preview"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
+              High-fidelity conceptual layout (non-functional wearable prototype).
+            </p>
+            <div className="watch-bezel" aria-hidden="true">
+              <div className="watch-screen">
+                <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}>Baselium+ Watch</div>
+                <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.25 }}>
+                  How are you feeling today?
+                </div>
+                <div className="watch-chip-row">
+                  <div className="watch-chip">
+                    <SmilePlus size={18} />
+                    <span>{formatMoodWord(mood)}</span>
+                  </div>
+                  <div className="watch-chip">
+                    <Footprints size={18} />
+                    <span>{formatActivityWord(activity)}</span>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    background: "var(--blush)",
+                    color: "var(--blush-text)",
+                    borderRadius: 999,
+                    padding: "6px 14px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    width: "100%",
+                  }}
+                >
+                  Tap to Check In
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
-
-      {/* History Card */}
-      <div className="card">
-        <button
-          type="button"
-          className="collapsible-header"
-          onClick={() => setIsHistoryOpen((prev) => !prev)}
-          aria-expanded={isHistoryOpen}
-          aria-controls="checkin-history-content"
-        >
-          <h2
-            style={{
-              fontSize: 18,
-              margin: 0,
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            Your recent check-ins
-            {history.length > 0 && (
-              <span className="muted" style={{ fontSize: 14, fontWeight: "normal" }}>
-                ({history.length})
-              </span>
-            )}
-          </h2>
-          <span className="muted" style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 14 }}>
-            {isHistoryOpen ? "Hide" : "Show"}
-            {isHistoryOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-          </span>
-        </button>
-
-        {isHistoryOpen && (
-          <div id="checkin-history-content" style={{ marginTop: 16 }}>
-            {history.length === 0 && <div className="empty-state">No check-ins logged yet.</div>}
-            {history.length > 0 && (
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Date & Time</th>
-                      <th>Mood</th>
-                      <th>Activity</th>
-                      <th>Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {history.map((h) => (
-                      <tr key={h.checkin_id}>
-                        <td style={{ whiteSpace: "nowrap" }}>
-                          {new Date(h.checkin_time).toLocaleString(undefined, {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                          })}
-                        </td>
-                        <td>
-                          <div className="row" style={{ gap: 6 }}>
-                            {renderMoodIcon(h.mood, 20)}
-                            <span>{h.mood}/5</span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="row" style={{ gap: 6 }}>
-                            {renderActivityIcon(h.activity_level, 20)}
-                            <span>{h.activity_level}/5</span>
-                          </div>
-                        </td>
-                        <td className="muted">{h.notes || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

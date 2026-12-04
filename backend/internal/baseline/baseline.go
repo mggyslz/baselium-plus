@@ -1,5 +1,5 @@
 // Package baseline implements the rolling-window statistical baseline
-// described in DECISIONS.md D2/D3/D4/D12. No ML — plain arithmetic, on
+// described in DECISIONS.md D2/D3/D4/D12/D18. No ML — plain arithmetic, on
 // purpose, for explainability (PROJECT_CONTEXT.md "Coding Rules").
 package baseline
 
@@ -12,6 +12,7 @@ import (
 const (
 	WindowDays         = 7
 	StddevFloor        = 0.5
+	FreqStddevFloor    = 0.15
 	DeviationThreshold = 1.5
 )
 
@@ -23,6 +24,7 @@ type Baseline struct {
 	StddevMood       float64
 	StddevActivity   float64
 	CheckinFrequency float64 // D12: fraction of expected check-ins actually submitted
+	StddevFrequency  float64 // D18: historical stddev of weekly check-in frequency
 	SampleSize       int
 	PeriodDays       int
 	IsColdStart      bool // D4
@@ -38,7 +40,8 @@ type checkinSample struct {
 // check-ins and persists it as the new active baseline (D11: only one active
 // baseline per elder — old ones are deactivated, not deleted, for audit).
 func Compute(db *sql.DB, userID int) (*Baseline, error) {
-	since := time.Now().AddDate(0, 0, -WindowDays)
+	now := time.Now()
+	since := now.AddDate(0, 0, -WindowDays)
 
 	var resetAt *time.Time
 	if err := db.QueryRow(`SELECT baseline_reset_at FROM users WHERE user_id = $1`, userID).Scan(&resetAt); err != nil {
@@ -75,7 +78,7 @@ func Compute(db *sql.DB, userID int) (*Baseline, error) {
 		PeriodDays:  WindowDays,
 		SampleSize:  len(samples),
 		IsColdStart: isColdStart,
-		ComputedAt:  time.Now(),
+		ComputedAt:  now,
 	}
 
 	if len(samples) > 0 {
@@ -85,11 +88,11 @@ func Compute(db *sql.DB, userID int) (*Baseline, error) {
 
 	// D12: checkin_frequency = fraction of expected check-ins actually
 	// submitted over period_days (one expected check-in per day).
-	expected := WindowDays
-	b.CheckinFrequency = float64(len(samples)) / float64(expected)
-	if b.CheckinFrequency > 1 {
-		b.CheckinFrequency = 1
-	}
+	b.CheckinFrequency = math.Min(1, float64(len(samples))/float64(WindowDays))
+
+	// D18: compute historical frequency standard deviation across up to 4 prior
+	// 7-day windows so frequency_deviation can be scored using z-scores.
+	b.StddevFrequency = computeHistoricalFreqStddev(db, userID, now, resetAt, b.CheckinFrequency)
 
 	tx, err := db.Begin()
 	if err != nil {
@@ -104,10 +107,10 @@ func Compute(db *sql.DB, userID int) (*Baseline, error) {
 	err = tx.QueryRow(
 		`INSERT INTO behavioral_baselines
 		 (user_id, avg_mood_score, avg_activity_level, stddev_mood, stddev_activity,
-		  checkin_frequency, sample_size, period_days, is_cold_start, is_active)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING baseline_id`,
+		  checkin_frequency, stddev_frequency, sample_size, period_days, is_cold_start, is_active)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE) RETURNING baseline_id`,
 		userID, b.AvgMood, b.AvgActivity, b.StddevMood, b.StddevActivity,
-		b.CheckinFrequency, b.SampleSize, b.PeriodDays, b.IsColdStart,
+		b.CheckinFrequency, b.StddevFrequency, b.SampleSize, b.PeriodDays, b.IsColdStart,
 	).Scan(&b.BaselineID)
 	if err != nil {
 		return nil, err
@@ -118,15 +121,43 @@ func Compute(db *sql.DB, userID int) (*Baseline, error) {
 	return b, nil
 }
 
+func computeHistoricalFreqStddev(db *sql.DB, userID int, now time.Time, resetAt *time.Time, currentFreq float64) float64 {
+	freqs := make([]float64, 0, 4)
+	for week := 1; week <= 4; week++ {
+		end := now.AddDate(0, 0, -week*WindowDays)
+		start := end.AddDate(0, 0, -WindowDays)
+		if resetAt != nil && end.Before(*resetAt) {
+			break
+		}
+		var count int
+		err := db.QueryRow(
+			`SELECT COUNT(*) FROM check_ins
+			 WHERE user_id = $1 AND checkin_time >= $2 AND checkin_time < $3
+			   AND ($4::timestamptz IS NULL OR checkin_time >= $4) AND is_missed = FALSE`,
+			userID, start, end, resetAt,
+		).Scan(&count)
+		if err != nil || count == 0 {
+			continue
+		}
+		freqs = append(freqs, math.Min(1, float64(count)/float64(WindowDays)))
+	}
+	if len(freqs) == 0 {
+		return 0
+	}
+	freqs = append(freqs, currentFreq)
+	_, sd := filteredMeanStddev(freqs)
+	return sd
+}
+
 // GetActive returns the elder's current active baseline, if any.
 func GetActive(db *sql.DB, userID int) (*Baseline, error) {
 	b := &Baseline{}
 	err := db.QueryRow(
 		`SELECT baseline_id, user_id, avg_mood_score, avg_activity_level, stddev_mood, stddev_activity,
-		        checkin_frequency, sample_size, period_days, is_cold_start, computed_at
+		        checkin_frequency, COALESCE(stddev_frequency, 0), sample_size, period_days, is_cold_start, computed_at
 		 FROM behavioral_baselines WHERE user_id = $1 AND is_active = TRUE`, userID,
 	).Scan(&b.BaselineID, &b.UserID, &b.AvgMood, &b.AvgActivity, &b.StddevMood, &b.StddevActivity,
-		&b.CheckinFrequency, &b.SampleSize, &b.PeriodDays, &b.IsColdStart, &b.ComputedAt)
+		&b.CheckinFrequency, &b.StddevFrequency, &b.SampleSize, &b.PeriodDays, &b.IsColdStart, &b.ComputedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

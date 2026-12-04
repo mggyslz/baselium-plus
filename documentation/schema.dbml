@@ -9,21 +9,22 @@ Table accounts {
 }
 
 Table admins {
-  admin_id    int       [pk, increment]
-  account_id  int       [unique, not null, ref: > accounts.account_id]
+  admin_id    int          [pk, increment]
+  account_id  int          [unique, not null, ref: > accounts.account_id]
   full_name   varchar(100) [not null]
-  created_at  timestamp [default: `now()`]
+  created_at  timestamp    [default: `now()`]
 }
 
 Table users {
-  user_id        int          [pk, increment]
-  account_id     int          [unique, not null, ref: > accounts.account_id]
-  full_name      varchar(100) [not null]
-  date_of_birth  date
-  gender         varchar(10)
-  address        text
-  contact_number varchar(20)
-  created_at     timestamp    [default: `now()`]
+  user_id           int          [pk, increment]
+  account_id        int          [unique, not null, ref: > accounts.account_id]
+  full_name         varchar(100) [not null]
+  date_of_birth     date
+  gender            varchar(10)
+  address           text
+  contact_number    varchar(20)
+  baseline_reset_at timestamp
+  created_at        timestamp    [default: `now()`]
 }
 
 Table caregivers {
@@ -55,16 +56,19 @@ Table user_caregiver {
 }
 
 Table check_ins {
-  checkin_id     int       [pk, increment]
-  user_id        int       [not null, ref: > users.user_id]
-  checkin_time   timestamp [not null]
-  mood           int       [note: "1-5 scale"]
-  activity_level int       [note: "1-5 scale"]
+  checkin_id     int         [pk, increment]
+  user_id        int         [not null, ref: > users.user_id]
+  checkin_time   timestamp   [not null]
+  checkin_date   date        [not null, note: "Unique per (user_id, checkin_date) for D20 daily sync"]
+  mood           int         [note: "1-5 scale"]
+  activity_level int         [note: "1-5 scale"]
   notes          text
-  context_note   text      [note: "Optional elder-provided reason for the check-in"]
-  is_missed      boolean   [default: false]
-  sync_status    varchar(20) 
-  created_at     timestamp [default: `now()`]
+  context_note   text        [note: "Optional elder-provided reason for the check-in"]
+  is_missed      boolean     [default: false]
+  sync_status    varchar(20) [default: 'synced']
+  synced_at      timestamp
+  created_at     timestamp   [default: `now()`]
+  updated_at     timestamp   [default: `now()`]
 }
 
 Table behavioral_baselines {
@@ -75,8 +79,10 @@ Table behavioral_baselines {
   stddev_mood        float
   stddev_activity    float
   checkin_frequency  float     [note: "Fraction of expected check-ins actually submitted during period_days, e.g. 6/7 = 0.857"]
+  stddev_frequency   float     [default: 0, note: "Historical stddev of weekly check-in frequency (D18)"]
   sample_size        int       [not null]
   period_days        int       [not null]
+  is_cold_start      boolean   [default: false]
   is_active          boolean   [default: true]
   computed_at        timestamp [default: `now()`]
 }
@@ -84,38 +90,44 @@ Table behavioral_baselines {
 Table anomalies {
   anomaly_id          int          [pk, increment]
   user_id             int          [not null, ref: > users.user_id]
-  baseline_id         int          [not null, ref: > behavioral_baselines.baseline_id]
+  baseline_id         int          [ref: > behavioral_baselines.baseline_id]
   checkin_id          int          [ref: > check_ins.checkin_id, note: "Null if triggered by a missed check-in"]
   anomaly_type        varchar(50)  [note: "CHECK (anomaly_type IN ('mood_deviation','activity_deviation','frequency_deviation','missed_checkin'))"]
-  severity             varchar(20)  [note: "CHECK (severity IN ('low','medium','high'))"]
-  deviation_metric     varchar(50)  [note: "e.g. 'mood', 'activity' — the metric that deviated"]
-  deviation_magnitude  float        [note: "Number of std devs from baseline"]
-  duration_days        int          [note: "Consecutive days the deviation has persisted"]
-  detected_at          timestamp    [default: `now()`]
-  is_resolved          boolean      [default: false]
+  severity            varchar(20)  [note: "CHECK (severity IN ('low','medium','high'))"]
+  deviation_metric    varchar(50)  [note: "e.g. 'mood', 'activity' — the metric that deviated"]
+  deviation_magnitude float        [note: "Number of std devs from baseline"]
+  duration_days       int          [note: "Consecutive days the deviation has persisted"]
+  trend_direction     varchar(12)  [default: 'stable', note: "worsening, stable, improving"]
+  review_status       varchar(20)  [note: "reviewed or false_positive"]
+  reviewed_at         timestamp
+  reviewed_by         int          [ref: > caregivers.caregiver_id]
+  escalation_tier     int          [default: 1, note: "Progressive missed-checkin escalation tier (1-3)"]
+  detected_at         timestamp    [default: `now()`]
+  is_resolved         boolean      [default: false]
 }
 
 Table notifications {
-  notification_id int       [pk, increment]
-  anomaly_id       int       [not null, ref: > anomalies.anomaly_id]
-  caregiver_id     int       [not null, ref: > caregivers.caregiver_id]
-  message          text
-  sent_at          timestamp [default: `now()`]
-  delivery_attempts int      [default: 0]
+  notification_id   int       [pk, increment]
+  anomaly_id        int       [not null, ref: > anomalies.anomaly_id]
+  caregiver_id      int       [not null, ref: > caregivers.caregiver_id]
+  message           text
+  sent_at           timestamp [default: `now()`]
+  delivery_attempts int       [default: 0]
   delivered_at      timestamp
   next_delivery_at  timestamp [default: `now()`]
-  is_read          boolean   [default: false]
-  acknowledged_at  timestamp
+  is_read           boolean   [default: false]
+  acknowledged_at   timestamp
+  acknowledged_by   int       [ref: > caregivers.caregiver_id]
 }
 
 Table refresh_tokens {
-  refresh_token_id int       [pk, increment]
-  account_id       int       [not null, ref: > accounts.account_id]
+  refresh_token_id int         [pk, increment]
+  account_id       int         [not null, ref: > accounts.account_id]
   token_hash       varchar(64) [not null, unique, note: "SHA-256 of opaque refresh token"]
-  expires_at       timestamp [not null]
+  expires_at       timestamp   [not null]
   revoked_at       timestamp
-  replaced_by      int       [ref: > refresh_tokens.refresh_token_id]
-  created_at       timestamp [default: `now()`]
+  replaced_by      int         [ref: > refresh_tokens.refresh_token_id]
+  created_at       timestamp   [default: `now()`]
 }
 
 Table login_failures {
@@ -144,7 +156,7 @@ Table health_notes {
 
 Table audit_logs {
   log_id      int          [pk, increment]
-  account_id  int          [not null, ref: > accounts.account_id]
+  account_id  int          [ref: > accounts.account_id]
   action      varchar(100) [not null, note: "e.g. 'view_checkin', 'export_report', 'acknowledge_alert'"]
   target_type varchar(50)  [note: "e.g. 'checkin', 'report', 'notification'"]
   target_id   int

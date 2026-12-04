@@ -31,6 +31,7 @@ describe("CaregiverDashboard live updates", () => {
       highest_open_severity: "high",
     }]);
     vi.spyOn(api, "notifications").mockResolvedValue([]);
+    vi.spyOn(api, "wsTicket").mockResolvedValue({ ticket: "test-ws-ticket" });
     vi.spyOn(api, "paginatedElders").mockResolvedValue({ elders: [], total: 0, page: 1, limit: 6, total_pages: 1 });
   });
 

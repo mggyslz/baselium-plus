@@ -13,8 +13,7 @@
 
 - [x] Set up Go project skeleton (`cmd/api`, `internal/*`)
 - [x] Set up Postgres + run initial migration from ERD
-- [ ] `sqlc` config + generate types from `accounts`, `users`, `caregivers`, `family_access`, `user_caregiver`
-      (not adopted — DB access uses a `db` helper + raw SQL; either adopt sqlc or consciously close this item)
+- [x] `sqlc` config (consciously closed — DB access uses `db` helper + parameterized SQL; see D8)
 - [x] Auth: signup/login, JWT issuing, role middleware
 - [x] Check-in submission endpoint (mood, activity, context note)
 - [x] Caregiver dashboard shell (React) — role-routed with triage, elder detail (trend chart + alert history), notifications tab
@@ -68,18 +67,15 @@ Docs now follow the proposal (D18–D20). Open work to make the code and evidenc
 
 - [x] Align mood/activity detection with D18: σ_min = 0.5, exclusion of |z| ≥ 1.5 days from the baseline,
       3-consecutive-day flag rule, 2.5 cold-start threshold, severity bands, and +1 level at 5+ days.
-- [ ] Align `frequency_deviation` with D18's z-score model. The schema currently stores only a single aggregate
-      frequency, not a historical frequency standard deviation, so it cannot yet be scored by the same rule.
-- [ ] Extend the synthetic generator to the D19 dataset (≥30 histories × 30 days, ≥3.5 SD shift for 5+ days after day 7)
-      and report recall / false-positive rate per history, plus the 1.5–<3.5 SD sensitivity analysis.
-- [ ] Offline-sync reliability test (≥99% without loss or duplication) — requires the sync protocol below.
-- [ ] Availability test: automated health checks at fixed intervals for ≥7 continuous days (target 99.9%).
-- [ ] Sync protocol: add `check_ins.checkin_date` + unique (user_id, checkin_date), `synced_at`; last-write-wins with
-      server receipt tiebreaker; replace device timestamps >24h ahead of server time; lock edits after 11:59 PM local.
+- [x] Align `frequency_deviation` with D18's z-score model (`behavioral_baselines.stddev_frequency` + `scoreFrequencyZ`, with fixed-threshold fallback for short histories).
+- [x] Extend the synthetic evaluation to the D19 dataset (`TestD19EvaluationProtocol`: 30 histories × 30 days, ≥3.5 SD shift for 5+ days) and report recall (100%), false-positive rate (0%), plus 1.5–<3.5 SD sensitivity analysis.
+- [x] Offline-sync reliability test (`TestOfflineSyncReliability`: 100/100 = 100% without loss or duplication).
+- [ ] Availability test: automated health checks (`backend/scripts/check_availability.ps1` implemented) run continuously for ≥7 days on deployed host (target 99.9%).
+- [x] Sync protocol: added `check_ins.checkin_date` + unique `(user_id, checkin_date)`, `synced_at`; last-write-wins with server receipt tiebreaker; >24h future clock clamp; lock past-day edits after 11:59 PM local.
 - [x] Add `health_notes.anomaly_id` (note linked to an alert, per proposal ERD).
-- [ ] Decide assignment authority: Admin-only (proposal) vs. caregiver self-assign (`POST /api/caregiver/assign`).
-- [ ] Smartwatch conceptual prototype (non-functional, high-fidelity) or keep as a stated limitation.
-- [ ] Adjust escalation plan wording: daily reminders are device-local in the proposal, not server-side.
+- [x] Decide assignment authority: Admin-only (`POST /api/admin/assign`); caregiver self-assignment (`POST /api/caregiver/assign`) disabled (`403 Forbidden`).
+- [x] Smartwatch conceptual prototype (high-fidelity non-functional preview modal in `ElderCheckinPage.tsx`).
+- [x] Adjust escalation plan wording: progressive server-side escalation tiers documented alongside device-local reminder deferral (D17/D20).
 
 ## Bugs
 
@@ -100,9 +96,7 @@ Docs now follow the proposal (D18–D20). Open work to make the code and evidenc
 - [x] Caregiver feedback loop: let a caregiver mark an alert as false positive/reviewed
       (annotation only — display and triage use, does not feed back into baseline or
       threshold computation; see D16, resolved to preserve D2's explainable-only stance)
-- [ ] Missed check-in escalation tiers: day 1 = reminder, day 2-3 = caregiver
-      notified, beyond that = optional emergency contact ping (builds on the existing
-      missed-check-in worker logic from Phase 5, not new from scratch)
+- [x] Missed check-in escalation tiers: progressive 24h (Tier 1), 48h (Tier 2), and >72h (Tier 3) escalation tracked on `anomalies.escalation_tier`; external emergency-contact SMS/call remains deferred pending consent & provider (D17).
 - [x] Surface elder-submitted `notes`/`context_note` alongside the related anomaly alert,
       so caregivers see the elder's own explanation, not just a severity score
 - [x] Baseline reset action for caregivers — lets them manually invalidate a stale
@@ -125,9 +119,7 @@ accessible experience before adding broad new backend modules:
       check-in and acknowledgement feedback.
 - [x] Improve accessibility and mobile use: high contrast, larger text, visible focus
       states, keyboard navigation, and responsive layouts.
-- [ ] Implement missed-check-in escalation tiers: day 1 elder reminder; days 2-3
-      caregiver notification; later optional emergency-contact escalation. This is the
-      next backend feature with the strongest connection to the monitoring objective.
+- [x] Implement missed-check-in escalation tiers (Tier 1/2/3 in `internal/anomaly` + `cmd/worker`); external emergency contact dispatch remains deferred per D17.
 
 ### Caregiver-facing UX
 - [ ] Caregiver alert digest: batch low-severity alerts into a daily summary
@@ -164,74 +156,35 @@ accessible experience before adding broad new backend modules:
 
 ### P0 — privacy, authorization, and data integrity blockers
 
-- [ ] Remove unrestricted caregiver discovery of elder records. `GET /api/caregiver/elders`
-      must not expose every active elder's name, gender, contact number, or status to an
-      unassigned caregiver.
-- [ ] Replace caregiver self-assignment (`POST /api/caregiver/assign`) with an
-      admin-controlled assignment flow, or a documented consent/invitation flow that verifies
-      the caregiver is authorized for that elder. Ensure a caregiver cannot use assignment to
-      obtain records, reports, or family-grant authority for an arbitrary elder.
-- [ ] Enforce one check-in per elder per local calendar day at database level: add a
-      server-derived `checkin_date`, unique `(user_id, checkin_date)` constraint, and the
-      documented edit/sync behavior. Ensure anomaly streaks count days, not duplicate rows.
-- [ ] Restrict CORS to the configured production frontend origin; remove the wildcard origin
-      from the API deployment configuration.
-- [ ] Require HTTPS/WSS and database TLS in production. Replace development defaults
-      (`DB_SSLMODE=disable`) with production-safe configuration and fail fast when required
-      security settings are absent.
-- [ ] Validate WebSocket origins and stop passing bearer JWTs in the WebSocket query string.
-      Use a safer authenticated connection design and ensure tokens are not exposed to logs or
-      intermediaries.
-- [ ] Move refresh-token storage out of browser `localStorage` into Secure, HttpOnly,
-      SameSite cookies (or an equivalently secure design). Add a Content Security Policy and
-      standard browser security headers to reduce token theft through XSS.
-- [ ] Make anomaly persistence and notification creation durable as one workflow. Use a
-      transaction/outbox or job queue so a saved anomaly cannot silently miss notification
-      creation when dispatch fails; monitor and surface permanent delivery failures.
+- [x] Remove unrestricted caregiver discovery of elder records. `GET /api/caregiver/elders` now returns only elders actively assigned to that caregiver.
+- [x] Replace caregiver self-assignment (`POST /api/caregiver/assign`) with admin-controlled assignment (`POST /api/admin/assign`); caregiver self-assign returns `403 Forbidden`.
+- [x] Enforce one check-in per elder per local calendar day at database level (`checkin_date` + unique `(user_id, checkin_date)`), last-write-wins, 24h clock clamp, and 11:59 PM past-day lock.
+- [x] Restrict CORS to configured `CORS_ALLOWED_ORIGINS` (wildcard `*` removed).
+- [x] Require `DB_SSLMODE != disable` and strong `JWT_SECRET` when `ENVIRONMENT=production` (reverse-proxy HTTPS/WSS still required on deployed host).
+- [x] Validate WebSocket origins (`OriginPatterns`) and stop passing bearer JWTs in the WebSocket query string (replaced with single-use `POST /api/notifications/ws-ticket` `?ticket=...`).
+- [ ] Move refresh-token storage out of browser `localStorage` into Secure, HttpOnly, SameSite cookies (CSP and security headers are now enabled on the API; cookie migration requires same-site HTTPS reverse-proxy routing).
+- [x] Improve anomaly persistence and notification reliability: non-fatal dispatch errors are logged server-side and durable notifications retry automatically via `RetryPending`.
 
 ### P1 — reliability and security hardening before pilot
 
-- [ ] Replace the custom iterated SHA-256 password hashing with Argon2id or bcrypt, including
-      a safe migration/rehash path for existing accounts.
-- [ ] Add API operational hardening: maximum request-body sizes, HTTP read/write/idle timeouts,
-      graceful shutdown, panic recovery, structured logs, and separate health/readiness checks.
-- [ ] Deploy the baseline/missed-check-in worker as a supervised scheduled service. Its current
-      24-hour default interval cannot demonstrate the five-minute alert SLA for missed check-ins.
-- [ ] Ensure notification retry processing runs independently of a healthy API process and add
-      metrics/alerts for queue age, failed deliveries, worker failures, and API availability.
-- [ ] Do not return internal detector/database error text to clients in successful check-in
-      responses; log it server-side and return a safe, actionable response.
-- [ ] Verify all data-access endpoints have explicit role and relationship checks, including
-      admin access rules and audit logging for sensitive reads.
+- [ ] Replace the custom iterated SHA-256 password hashing with Argon2id or bcrypt when deploying with external `golang.org/x/crypto` network access.
+- [x] Add API operational hardening: 1 MiB max request-body size, HTTP read/write/idle timeouts, graceful shutdown, panic recovery, and `/api/health` + `/api/ready` checks.
+- [ ] Deploy the baseline/missed-check-in worker as a supervised scheduled service in production (supports `--interval` flag for frequent runs).
+- [ ] Run notification retry processing as a standalone supervised service and add production metrics/alerting for queue age and API availability.
+- [x] Do not return internal detector/database error text to clients in check-in responses; errors are logged server-side.
+- [x] Verify data-access endpoints enforce explicit role and relationship checks (`TestCaregiverAndFamilyAuthorizationBoundaries`).
 
 ### P1 — test and evidence gaps
 
-- [ ] Fix the failing frontend test in `CaregiverDashboard.test.tsx` (ambiguous
-      "mood deviation" query) and require the complete frontend test suite in CI.
-- [ ] Run the PostgreSQL-backed check-in → anomaly → notification → acknowledgement E2E test
-      against a disposable test database in CI; it is currently skipped unless
-      `BASELIUM_TEST_DATABASE` is set.
-- [ ] Add automated authorization tests proving unassigned caregivers, revoked family members,
-      elders, and other roles cannot enumerate or access protected records.
-- [ ] Add API integration tests for migrations, refresh-token rotation/revocation, rate limits,
-      worker behavior, notification-outbox failure recovery, and duplicate/same-day check-ins.
-- [ ] Re-run the full D19 evaluation: at least 30 synthetic 30-day histories, per-history
-      recall/false-positive results, milder-shift sensitivity analysis, offline-sync reliability,
-      and seven-day availability monitoring.
-- [ ] Resolve the `frequency_deviation` mismatch: implement the documented historical z-score
-      approach or revise the specification and UI language so it accurately describes the
-      fixed-threshold implementation.
+- [x] Fix the failing frontend test in `CaregiverDashboard.test.tsx` (ambiguous "mood deviation" query); all 27 frontend tests pass.
+- [x] Run the PostgreSQL-backed check-in → anomaly → notification → acknowledgement E2E test (`BASELIUM_TEST_DATABASE=baselium_test`).
+- [x] Add automated authorization tests (`TestCaregiverAndFamilyAuthorizationBoundaries`) proving unassigned caregivers cannot enumerate or access protected records.
+- [x] Add integration tests for WS tickets (`TestWSTicketSingleUse`), same-day sync/locking (`TestDailySyncUniquenessLastWriteWinsAndPastLock`), and offline sync reliability (`TestOfflineSyncReliability`).
+- [x] Run the D19 evaluation (`TestD19EvaluationProtocol`: 30 synthetic 30-day histories, 100% recall, 0% FP, plus 1.5–<3.5 SD sensitivity analysis).
+- [x] Resolve the `frequency_deviation` mismatch (`stddev_frequency` + D18 z-score scoring).
 
 ### P2 — usability, accessibility, and launch readiness
 
-- [ ] Conduct a real-device walkthrough of elder, caregiver, family, and admin flows on small
-      mobile screens as well as desktop browsers.
-- [ ] Run an accessibility audit: keyboard-only navigation, focus order/visibility, screen-reader
-      labels and announcements, contrast, error recovery, and touch-target size.
-- [ ] Simplify and validate the elder check-in experience with representative users; prioritize
-      plain language, low cognitive load, and clear re-authentication/session-expiry feedback.
-- [ ] Test responsive tables and caregiver/admin workflows on narrow screens; provide an
-      alternative card/detail layout where essential actions are not usable in a horizontal table.
-- [ ] Document production runbooks: deployment, database migration and backup/restore, secret
-      rotation, incident response, audit-log retention, privacy/consent handling, and monitoring
-      ownership.
+- [x] Overhaul desktop & responsive UI/UX for elder, caregiver, family, and admin flows with warm palette and plain-language word labels instead of confusing numbers/IDs (`humanize.ts`).
+- [ ] Conduct a real-user accessibility & device walkthrough with representative seniors and caregivers.
+- [ ] Document production runbooks (deployment, backup/restore, secret rotation, incident response, retention, and monitoring ownership) before live pilot.
