@@ -79,8 +79,9 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	type row struct {
-		AccountID   int `json:"account_id"`
-		Email, Role string
+		AccountID   int    `json:"account_id"`
+		Email       string `json:"email"`
+		Role        string `json:"Role"`
 		Active      bool   `json:"active"`
 		CreatedAt   string `json:"created_at"`
 		CaregiverID int    `json:"caregiver_id,omitempty"`

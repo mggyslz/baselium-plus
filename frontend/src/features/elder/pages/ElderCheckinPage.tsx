@@ -455,13 +455,13 @@ export default function ElderCheckin() {
                 Your recent check-ins
                 {history.length > 0 && (
                   <span className="role-badge" style={{ fontSize: 12 }}>
-                    {formatCountInWords(history.length, "saved")}
+                    {formatCountInWords(history.length, "entry", "entries")}
                   </span>
                 )}
               </h2>
-              <span className="muted" style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 600 }}>
+              <span className="collapsible-toggle-pill">
                 {isHistoryOpen ? "Hide" : "Show"}
-                {isHistoryOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                {isHistoryOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
               </span>
             </button>
 

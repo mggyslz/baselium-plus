@@ -4,20 +4,14 @@ Local development accounts only. All passwords are `secret123`.
 
 | Role | Email | Profile |
 |---|---|---|
-| Elder | `elder1@test.com` | user_id 1 — Test Elder |
-| Caregiver | `caregiver1@test.com` | caregiver_id 1 — Test Caregiver |
-| Family Viewer | `family1@test.com` | family_id 1 — Test Family |
-| Admin | `admin1@test.com` | admin_id 1 — Test Administrator |
+| Elder | `elder1@test.com` | Elena Santos |
+| Caregiver | `caregiver1@test.com` | Maria Reyes (Primary Nurse) |
+| Family Viewer | `family1@test.com` | Claire Santos (Daughter of Elena Santos) |
+| Admin | `admin1@test.com` | Dr. Miguel Navarro |
 
-The caregiver is assigned to the elder. Family access is linked to that elder.
-The administrator has system-wide oversight and creates caregiver–elder assignments.
+Additional seeded presentation accounts (also password `secret123`):
+- Caregiver: `daniel.mendoza@baselium.local` (Daniel Mendoza)
+- Seniors: `roberto.cruz@baselium.local` (Roberto Cruz), `lourdes.bautista@baselium.local` (Lourdes Bautista), `mateo.villanueva@baselium.local` (Mateo Villanueva), `carmen.aquino@baselium.local` (Carmen Aquino)
+- Family Viewer: `paolo.cruz@baselium.local` (Paolo Cruz)
 
-After applying `backend/migrations/0002_admin_role.sql`, create the admin account once:
-
-```powershell
-cd backend
-go run ./scripts/seed_admin
-```
-
-Log in at `http://localhost:5173`. The admin dashboard provides account counts,
-an account list, open-alert and assignment totals, and caregiver assignment.
+Log in at `http://localhost:5173` and use the one-click sample account buttons on the login screen.

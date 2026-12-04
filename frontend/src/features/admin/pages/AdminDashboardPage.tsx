@@ -388,14 +388,22 @@ export default function AdminDashboard() {
               )}
 
               {tab === "accounts" && (
-                <div className="management-grid">
-                  <div className="card">
+                <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                  <div className="card" style={{ marginBottom: 0 }}>
                     <h2>
                       <UserPlus size={18} style={{ marginRight: 6, verticalAlign: "middle" }} />
                       Assign caregiver to senior
                     </h2>
                     <p className="muted">Connect a senior with a dedicated caregiver.</p>
-                    <form className="stack" onSubmit={assign}>
+                    <form
+                      onSubmit={assign}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gap: 14,
+                        alignItems: "end",
+                      }}
+                    >
                       <div>
                         <label htmlFor="admin-elder-id">Senior</label>
                         <select
@@ -429,16 +437,20 @@ export default function AdminDashboard() {
                             .filter((a) => a.Role === "caregiver" || (a as any).role === "caregiver")
                             .map((a) => (
                               <option key={a.account_id} value={a.caregiver_id || a.account_id}>
-                                {a.email}
+                                {a.email || (a as any).Email}
                               </option>
                             ))}
                         </select>
                       </div>
-                      <button type="submit">Save assignment</button>
+                      <div>
+                        <button type="submit" style={{ width: "100%" }}>
+                          Save assignment
+                        </button>
+                      </div>
                     </form>
                   </div>
 
-                  <div className="card">
+                  <div className="card" style={{ marginBottom: 0 }}>
                     <h2>Platform accounts</h2>
                     <p className="muted">Registered user accounts across all roles.</p>
                     <div className="table-scroll">
@@ -452,48 +464,51 @@ export default function AdminDashboard() {
                           </tr>
                         </thead>
                         <tbody>
-                          {accounts.map((a) => (
-                            <tr key={a.account_id}>
-                              <td>
-                                <strong style={{ color: "var(--text)" }}>{a.email}</strong>
-                              </td>
-                              <td>
-                                <span className="role-badge">{a.Role || (a as any).role || "Member"}</span>
-                              </td>
-                              <td>
-                                {a.active ? (
-                                  <span className="status-pill-good">Active</span>
-                                ) : (
-                                  <span className="muted">Inactive</span>
-                                )}
-                              </td>
-                              <td style={{ textAlign: "right" }}>
-                                <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                                  <button
-                                    type="button"
-                                    className="secondary"
-                                    disabled={actionLoadingId === a.account_id || a.account_id === session.account_id}
-                                    onClick={() => handleToggleActive(a.account_id)}
-                                    style={{ padding: "5px 12px", fontSize: 12, minHeight: 32 }}
-                                    title={a.account_id === session.account_id ? "Cannot deactivate own admin account" : ""}
-                                  >
-                                    {a.active ? "Deactivate" : "Activate"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="secondary"
-                                    onClick={() => {
-                                      setResetModal({ isOpen: true, accountId: a.account_id, email: a.email });
-                                      setNewPassword("");
-                                    }}
-                                    style={{ padding: "5px 12px", fontSize: 12, minHeight: 32 }}
-                                  >
-                                    <KeyRound size={12} /> Reset Password
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                          {accounts.map((a) => {
+                            const accountEmail = a.email || (a as any).Email || "—";
+                            return (
+                              <tr key={a.account_id}>
+                                <td>
+                                  <strong style={{ color: "var(--text)" }}>{accountEmail}</strong>
+                                </td>
+                                <td>
+                                  <span className="role-badge">{a.Role || (a as any).role || "Member"}</span>
+                                </td>
+                                <td>
+                                  {a.active ? (
+                                    <span className="status-pill-good">Active</span>
+                                  ) : (
+                                    <span className="muted">Inactive</span>
+                                  )}
+                                </td>
+                                <td style={{ textAlign: "right" }}>
+                                  <div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "nowrap" }}>
+                                    <button
+                                      type="button"
+                                      className="secondary"
+                                      disabled={actionLoadingId === a.account_id || a.account_id === session.account_id}
+                                      onClick={() => handleToggleActive(a.account_id)}
+                                      style={{ padding: "6px 14px", fontSize: 13, minHeight: 34 }}
+                                      title={a.account_id === session.account_id ? "Cannot deactivate own admin account" : ""}
+                                    >
+                                      {a.active ? "Deactivate" : "Activate"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="secondary"
+                                      onClick={() => {
+                                        setResetModal({ isOpen: true, accountId: a.account_id, email: accountEmail });
+                                        setNewPassword("");
+                                      }}
+                                      style={{ padding: "6px 14px", fontSize: 13, minHeight: 34, whiteSpace: "nowrap" }}
+                                    >
+                                      <KeyRound size={13} /> Reset Password
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
