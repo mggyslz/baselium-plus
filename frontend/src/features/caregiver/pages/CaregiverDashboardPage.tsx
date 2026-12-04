@@ -54,6 +54,24 @@ import {
   Users,
 } from "lucide-react";
 
+function useIsMobile(maxWidth = 600) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(`(max-width: ${maxWidth}px)`).matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(`(max-width: ${maxWidth}px)`);
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [maxWidth]);
+
+  return isMobile;
+}
+
 function SeverityBadge({ severity }: { severity: string }) {
   const s = severity?.toLowerCase() || "low";
   return (
@@ -79,6 +97,7 @@ function HealthNotes({ userId, token, alerts }: { userId: number; token: string;
   const [anomalyId, setAnomalyId] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const isMobile = useIsMobile(600);
   const [isSaving, setIsSaving] = useState(false);
 
   async function loadNotes() {
@@ -368,7 +387,7 @@ function ActionableAlertCard({
                 onChange={(e) => setActionNote(e.target.value)}
                 style={{ fontSize: 14, padding: 12 }}
               />
-              <div className="row" style={{ justifyContent: "flex-end", gap: 10 }}>
+              <div className="row" style={{ justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="secondary"
@@ -394,17 +413,20 @@ export function ElderDetail({
   onBack,
   token,
   readOnly = false,
+  backLabel = "Back to senior roster",
 }: {
   userId: number;
   onBack: () => void;
   token: string;
   readOnly?: boolean;
+  backLabel?: string;
 }) {
   const [trend, setTrend] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [elderProfile, setElderProfile] = useState<any>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const isMobile = useIsMobile(600);
 
   async function load() {
     try {
@@ -413,7 +435,7 @@ export function ElderDetail({
       const [t, a, eldersData] = await Promise.all([
         api.trend(token, userId),
         api.alerts(token, userId),
-        api.paginatedElders(token, 1, 100).catch(() => null),
+        api.paginatedElders(token, 1, 50).catch(() => null),
       ]);
       setTrend(t);
       setAlerts(a || []);
@@ -510,7 +532,7 @@ export function ElderDetail({
     <div>
       <div className="spread" style={{ marginBottom: 16, flexWrap: "wrap" }}>
         <button className="link-btn" onClick={onBack} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <ChevronLeft size={17} /> Back to triage
+          <ChevronLeft size={17} /> {backLabel}
         </button>
         <div>
           {!readOnly && (
@@ -541,7 +563,7 @@ export function ElderDetail({
                 </span>
               </div>
             </div>
-            <div className="row" style={{ gap: 10 }}>
+            <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
               {elderProfile.contact_number && (
                 <a href={`tel:${elderProfile.contact_number}`} className="button blush-pill">
                   <Phone size={15} /> Call Senior
@@ -625,14 +647,23 @@ export function ElderDetail({
             <h2>Recent mood & activity trend</h2>
             <p className="muted">Shows how daily mood and activity have felt over recent check-ins, in plain words.</p>
             {trend && chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={290}>
-                <LineChart data={chartData} margin={{ left: 10, right: 16, top: 8, bottom: 4 }}>
+              <ResponsiveContainer width="100%" height={isMobile ? 235 : 290}>
+                <LineChart
+                  data={chartData}
+                  margin={isMobile ? { left: 0, right: 8, top: 8, bottom: 4 } : { left: 10, right: 16, top: 8, bottom: 4 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" stroke="#efede7" />
-                  <XAxis dataKey="time" fontSize={12} stroke="#5c6860" />
+                  <XAxis
+                    dataKey="time"
+                    fontSize={isMobile ? 11 : 12}
+                    stroke="#5c6860"
+                    interval={isMobile ? "preserveStartEnd" : 0}
+                    minTickGap={16}
+                  />
                   <YAxis
                     domain={[1, 5]}
-                    width={82}
-                    fontSize={12}
+                    width={isMobile ? 64 : 82}
+                    fontSize={isMobile ? 11 : 12}
                     stroke="#5c6860"
                     ticks={[1, 2, 3, 4, 5]}
                     tickFormatter={(val) => formatMoodWord(Number(val))}
@@ -831,7 +862,11 @@ export function ElderProfileCardsView({
                           )}
                         </div>
                         <span className="elder-card-subtitle">
-                          {elder.is_assigned ? "Assigned to your care" : "Available to assign"}
+                          {elder.is_assigned
+                            ? "Assigned to your care"
+                            : allowAssignment
+                            ? "Available to assign"
+                            : "Enrolled senior"}
                         </span>
                       </div>
                     </div>
@@ -857,7 +892,7 @@ export function ElderProfileCardsView({
                   <div className="elder-card-footer">
                     {elder.is_assigned || !allowAssignment ? (
                       <button type="button" onClick={() => onSelectElder(elder.user_id)}>
-                        Select Profile
+                        {allowAssignment ? "Open Care Profile" : "View Profile"}
                       </button>
                     ) : (
                       <button
@@ -1096,7 +1131,7 @@ export function AccessManagement({ token }: { token: string }) {
             You haven't granted family access yet. Family members can be added with the form above.
           </div>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Family members with access">
             <table>
               <thead>
                 <tr>
@@ -1110,19 +1145,19 @@ export function AccessManagement({ token }: { token: string }) {
               <tbody>
                 {members.map((m) => (
                   <tr key={m.id}>
-                    <td>
+                    <td data-label="Name">
                       <strong>{m.full_name}</strong>
                     </td>
-                    <td className="muted">{m.relationship || "Family"}</td>
-                    <td className="muted">{m.email}</td>
-                    <td>
+                    <td data-label="Relationship" className="muted">{m.relationship || "Family"}</td>
+                    <td data-label="Email" className="muted">{m.email}</td>
+                    <td data-label="Status">
                       {m.is_active ? (
                         <span className="status-pill-good">Active</span>
                       ) : (
                         <span className="muted">Removed</span>
                       )}
                     </td>
-                    <td style={{ textAlign: "right" }}>
+                    <td className="table-actions-cell" style={{ textAlign: "right" }}>
                       {m.is_active && (
                         <button className="secondary" onClick={() => revoke(m.id)}>
                           Revoke
@@ -1157,6 +1192,15 @@ export default function CaregiverDashboard() {
   const [isLoadingTriage, setIsLoadingTriage] = useState(true);
   const [isLoadingNotifs, setIsLoadingNotifs] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   async function loadTriage() {
     try {
@@ -1254,7 +1298,7 @@ export default function CaregiverDashboard() {
       {mobileOpen && <div className="mobile-overlay" onClick={() => setMobileOpen(false)} />}
 
       {/* Sidebar Navigation */}
-      <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+      <aside id="caregiver-sidebar" className={`sidebar ${mobileOpen ? "open" : ""}`} aria-label="Caregiver navigation">
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <span className="brand-logo-mark" style={{ width: 34, height: 34, borderRadius: 10 }} aria-hidden="true">
@@ -1263,6 +1307,14 @@ export default function CaregiverDashboard() {
             Baselium+
             <span className="sidebar-brand-badge">Caregiver</span>
           </div>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
         </div>
 
         <nav className="sidebar-nav" role="tablist">
@@ -1329,25 +1381,37 @@ export default function CaregiverDashboard() {
       {/* Main Workspace */}
       <main className="main-workspace">
         <header className="workspace-topbar">
-          <div className="workspace-title">
-            <h1>
-              {selectedUser
-                ? "Senior Wellness Profile"
-                : tab === "triage"
-                ? "My Assigned Seniors"
-                : tab === "notifications"
-                ? "Notifications & Alerts"
-                : "Family & Access Management"}
-            </h1>
-            <p className="workspace-subtitle">
-              {selectedUser
-                ? "Review recent mood, activity patterns, and care notes"
-                : tab === "triage"
-                ? "Seniors who need attention appear at the top"
-                : tab === "notifications"
-                ? "Recent check-in alerts and care updates"
-                : "Assign seniors to your list and invite family members"}
-            </p>
+          <div className="workspace-topbar-left">
+            <button
+              type="button"
+              className="mobile-nav-toggle"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label="Toggle Navigation"
+              aria-expanded={mobileOpen}
+              aria-controls="caregiver-sidebar"
+            >
+              {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+            </button>
+            <div className="workspace-title">
+              <h1>
+                {selectedUser
+                  ? "Senior Wellness Profile"
+                  : tab === "triage"
+                  ? "My Assigned Seniors"
+                  : tab === "notifications"
+                  ? "Notifications & Alerts"
+                  : "Family & Access Management"}
+              </h1>
+              <p className="workspace-subtitle">
+                {selectedUser
+                  ? "Review recent mood, activity patterns, and care notes"
+                  : tab === "triage"
+                  ? "Seniors who need attention appear at the top"
+                  : tab === "notifications"
+                  ? "Recent check-in alerts and care updates"
+                  : "Invite family members and manage their read-only access"}
+              </p>
+            </div>
           </div>
           <div className="topbar-actions">
             <span className="live-status-chip">
@@ -1356,21 +1420,15 @@ export default function CaregiverDashboard() {
             </span>
             <button
               type="button"
-              className="secondary"
+              className="secondary btn-compact"
               onClick={() => {
                 loadTriage();
                 loadNotifications();
               }}
-              style={{ padding: "7px 14px", minHeight: 36, fontSize: 13 }}
+              aria-label="Refresh"
             >
-              <RefreshCw size={14} /> Refresh
-            </button>
-            <button
-              className="mobile-nav-toggle"
-              onClick={() => setMobileOpen(!mobileOpen)}
-              aria-label="Toggle Navigation"
-            >
-              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+              <RefreshCw size={14} aria-hidden="true" />
+              <span className="refresh-btn-label">Refresh</span>
             </button>
           </div>
         </header>
@@ -1486,45 +1544,35 @@ export default function CaregiverDashboard() {
                     <div className="triage-alert-shelf">
                       <div className="triage-shelf-header">
                         <div className="triage-shelf-title">
-                          <ShieldAlert size={20} />
-                          <span>
-                            Needs Attention Today ({formatCountInWords(urgentTriageItems.length, "senior")})
+                          <ShieldAlert size={18} color="var(--high)" aria-hidden="true" />
+                          <span>Needs Attention Today</span>
+                          <span className="severity high" style={{ fontSize: 11.5 }}>
+                            {formatCountInWords(urgentTriageItems.length, "senior")}
                           </span>
                         </div>
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
+                      <div className="triage-shelf-grid">
                         {urgentTriageItems.map((item) => (
-                          <div
-                            key={item.user_id}
-                            style={{
-                              background: "#ffffff",
-                              padding: "14px 16px",
-                              borderRadius: 14,
-                              border: "1px solid var(--blush-border)",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 12,
-                            }}
-                          >
-                            <div style={{ minWidth: 0 }}>
+                          <div className="triage-shelf-card" key={item.user_id}>
+                            <div style={{ minWidth: 0, flex: "1 1 160px" }}>
                               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                                <strong style={{ fontSize: 15, color: "var(--text)" }}>{item.full_name}</strong>
+                                <strong style={{ fontSize: 14.5, color: "var(--text)" }}>{item.full_name}</strong>
                                 {item.highest_open_severity && (
                                   <SeverityBadge severity={item.highest_open_severity} />
                                 )}
                               </div>
-                              <div style={{ fontSize: 13, color: "var(--high)", fontWeight: 600, marginTop: 4 }}>
-                                {formatCountInWords(item.open_anomaly_count, "update")} to review
-                              </div>
-                              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                                Last check-in: {formatFriendlyDateTime(item.last_checkin, "None yet")}
+                              <div style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 600, marginTop: 4 }}>
+                                {formatCountInWords(item.open_anomaly_count, "update")} to review ·{" "}
+                                <span className="muted" style={{ fontWeight: 500, fontSize: 12.5 }}>
+                                  Last check-in: {formatFriendlyDateTime(item.last_checkin, "None yet")}
+                                </span>
                               </div>
                             </div>
                             <button
                               type="button"
+                              className="btn-compact"
                               onClick={() => setSelectedUser(item.user_id)}
-                              style={{ padding: "8px 16px", fontSize: 13, minHeight: 36, flexShrink: 0 }}
+                              style={{ flexShrink: 0 }}
                             >
                               Review
                             </button>
@@ -1573,7 +1621,7 @@ export default function CaregiverDashboard() {
                           </p>
                         </div>
                         {triage.length > 0 && (
-                          <div style={{ minWidth: 240 }}>
+                          <div className="search-input-box">
                             <div className="input-icon-wrapper">
                               <span className="input-icon-prefix">
                                 <Search size={15} />
@@ -1594,12 +1642,12 @@ export default function CaregiverDashboard() {
                         <LoadingSpinner label="Loading assigned seniors..." />
                       ) : triage.length === 0 ? (
                         <div className="empty-state">
-                          No seniors assigned to you yet. Switch to the Grid view to assign seniors to your roster.
+                          No seniors assigned to you yet. Contact an administrator to pair seniors with your account.
                         </div>
                       ) : filteredTriage.length === 0 ? (
                         <div className="empty-state">No assigned seniors match that filter.</div>
                       ) : (
-                        <div className="table-scroll">
+                        <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Assigned seniors priority list">
                           <table>
                             <thead>
                               <tr>
@@ -1613,13 +1661,13 @@ export default function CaregiverDashboard() {
                             <tbody>
                               {filteredTriage.map((t) => (
                                 <tr key={t.user_id}>
-                                  <td>
+                                  <td data-label="Senior">
                                     <strong>{t.full_name}</strong>
                                   </td>
-                                  <td className="muted">
+                                  <td data-label="Last check-in" className="muted">
                                     {formatFriendlyDateTime(t.last_checkin, "No check-ins yet")}
                                   </td>
-                                  <td>
+                                  <td data-label="Open alerts">
                                     {t.open_anomaly_count > 0 ? (
                                       <span style={{ color: "var(--high)", fontWeight: 700 }}>
                                         {formatCountInWords(t.open_anomaly_count, "alert")}
@@ -1628,19 +1676,18 @@ export default function CaregiverDashboard() {
                                       <span style={{ color: "var(--ok)", fontWeight: 600 }}>All clear</span>
                                     )}
                                   </td>
-                                  <td>
+                                  <td data-label="Priority">
                                     {t.highest_open_severity ? (
                                       <SeverityBadge severity={t.highest_open_severity} />
                                     ) : (
                                       <span className="status-pill-good">Doing Well</span>
                                     )}
                                   </td>
-                                  <td style={{ textAlign: "right" }}>
+                                  <td className="table-actions-cell" style={{ textAlign: "right" }}>
                                     <button
                                       type="button"
-                                      className="secondary"
+                                      className="secondary btn-compact"
                                       onClick={() => setSelectedUser(t.user_id)}
-                                      style={{ padding: "7px 14px", fontSize: 13, minHeight: 36 }}
                                     >
                                       View Details
                                     </button>
@@ -1693,7 +1740,7 @@ export default function CaregiverDashboard() {
                         : "No notifications match this filter."}
                     </div>
                   ) : (
-                    <div className="table-scroll">
+                    <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Recent notifications">
                       <table>
                         <thead>
                           <tr>
@@ -1705,11 +1752,11 @@ export default function CaregiverDashboard() {
                         <tbody>
                           {filteredNotifications.map((n) => (
                             <tr key={n.NotificationID}>
-                              <td className="muted" style={{ whiteSpace: "nowrap" }}>
+                              <td data-label="When" className="muted" style={{ whiteSpace: "nowrap" }}>
                                 {formatFriendlyDateTime(n.SentAt)}
                               </td>
-                              <td>{n.Message}</td>
-                              <td>
+                              <td data-label="Update" className="table-cell-stacked">{n.Message}</td>
+                              <td data-label="Status">
                                 {n.AcknowledgedAt ? (
                                   <span className="status-pill-good">Acknowledged</span>
                                 ) : (

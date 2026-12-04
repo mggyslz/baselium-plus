@@ -29,20 +29,19 @@ export function StandardLayout({ children }: { children: ReactNode }) {
         </div>
         <div className="topbar-user-section">
           <div className="user-pill" title={session?.email}>
-            <div className="user-pill-avatar">{userInitial}</div>
-            <span>{session?.full_name || session?.email}</span>
+            <div className="user-pill-avatar" aria-hidden="true">{userInitial}</div>
+            <span className="user-pill-name">{session?.full_name || session?.email}</span>
           </div>
           <button
             type="button"
-            className="secondary"
+            className="secondary topbar-logout-btn"
             onClick={() => {
               logout();
               navigate("/login");
             }}
-            style={{ padding: "8px 16px", fontSize: 14 }}
             aria-label="Log out"
           >
-            <LogOut size={16} />
+            <LogOut size={16} aria-hidden="true" />
             <span>Log out</span>
           </button>
         </div>

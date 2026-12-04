@@ -37,7 +37,8 @@ import {
   Download,
   KeyRound,
   Activity,
-  Contact,
+  LayoutGrid,
+  ListFilter,
   Stethoscope,
   UserCheck,
   AlertTriangle,
@@ -45,6 +46,24 @@ import {
   CheckCircle2,
   Eye,
 } from "lucide-react";
+
+function useIsMobile(maxWidth = 600) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(`(max-width: ${maxWidth}px)`).matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(`(max-width: ${maxWidth}px)`);
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [maxWidth]);
+
+  return isMobile;
+}
 
 export default function AdminDashboard() {
   const { session, logout } = useAuth();
@@ -60,6 +79,7 @@ export default function AdminDashboard() {
   const [roleFilter, setRoleFilter] = useState<"all" | "elder" | "caregiver" | "family" | "admin">("all");
   const [caregiverQuery, setCaregiverQuery] = useState("");
   const [caregiverFilter, setCaregiverFilter] = useState<"all" | "active" | "alerts" | "unassigned">("all");
+  const [elderViewMode, setElderViewMode] = useState<"table" | "cards">("table");
   const [form, setForm] = useState<{ elder_user_id: number | ""; caregiver_id: number | "" }>({
     elder_user_id: "",
     caregiver_id: "",
@@ -78,6 +98,22 @@ export default function AdminDashboard() {
   const [newPassword, setNewPassword] = useState("");
   const [isSubmittingReset, setIsSubmittingReset] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
+  const isMobile = useIsMobile(600);
+
+  useEffect(() => {
+    if (!mobileOpen && !resetModal.isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (resetModal.isOpen) {
+          setResetModal({ isOpen: false, accountId: 0, email: "" });
+        } else if (mobileOpen) {
+          setMobileOpen(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen, resetModal.isOpen]);
 
   async function handleToggleActive(accountId: number) {
     try {
@@ -412,7 +448,7 @@ export default function AdminDashboard() {
       {mobileOpen && <div className="mobile-overlay" onClick={() => setMobileOpen(false)} />}
 
       {/* Sidebar Navigation */}
-      <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+      <aside id="admin-sidebar" className={`sidebar ${mobileOpen ? "open" : ""}`} aria-label="Admin navigation">
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <span className="brand-logo-mark" style={{ width: 34, height: 34, borderRadius: 10 }} aria-hidden="true">
@@ -421,6 +457,14 @@ export default function AdminDashboard() {
             Baselium+
             <span className="sidebar-brand-badge">Admin</span>
           </div>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
         </div>
 
         <nav className="sidebar-nav" role="tablist">
@@ -464,21 +508,7 @@ export default function AdminDashboard() {
             }}
           >
             <Activity size={18} />
-            <span>Senior Monitoring</span>
-          </button>
-
-          <button
-            role="tab"
-            aria-selected={tab === "profiles"}
-            className={`sidebar-item ${tab === "profiles" ? "active" : ""}`}
-            onClick={() => {
-              setTab("profiles");
-              setSelectedProfile(null);
-              setMobileOpen(false);
-            }}
-          >
-            <Contact size={18} />
-            <span>Senior Directory</span>
+            <span>Seniors Overview</span>
           </button>
 
           <div className="sidebar-section-label">Administration</div>
@@ -530,37 +560,45 @@ export default function AdminDashboard() {
       {/* Main Content Workspace */}
       <main className="main-workspace">
         <header className="workspace-topbar">
-          <div className="workspace-title">
-            <h1>
-              {selectedProfile
-                ? "Senior Wellness Profile"
-                : tab === "overview"
-                ? "System Overview"
-                : tab === "caregivers"
-                ? "Caregiver Insights & Pairings"
-                : tab === "accounts"
-                ? "Accounts & Caregiver Assignments"
-                : tab === "elders"
-                ? "Senior Activity Monitoring"
-                : tab === "profiles"
-                ? "Senior Directory"
-                : "Activity History & Audit"}
-            </h1>
-            <p className="workspace-subtitle">
-              {selectedProfile
-                ? "Review recent mood, activity patterns, and alert history"
-                : tab === "overview"
-                ? "At-a-glance summary of people and active care across Baselium+"
-                : tab === "caregivers"
-                ? "See which caregiver supports each senior and review caseload insights"
-                : tab === "accounts"
-                ? "Manage user accounts and pair seniors with caregivers"
-                : tab === "elders"
-                ? "Weekly check-in rhythm and assigned care partners"
-                : tab === "profiles"
-                ? "Browse all registered senior profiles"
-                : "Recent account and care actions recorded for safety"}
-            </p>
+          <div className="workspace-topbar-left">
+            <button
+              type="button"
+              className="mobile-nav-toggle"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label="Toggle Navigation"
+              aria-expanded={mobileOpen}
+              aria-controls="admin-sidebar"
+            >
+              {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+            </button>
+            <div className="workspace-title">
+              <h1>
+                {selectedProfile
+                  ? "Senior Wellness Profile"
+                  : tab === "overview"
+                  ? "System Overview"
+                  : tab === "caregivers"
+                  ? "Caregiver Insights & Pairings"
+                  : tab === "accounts"
+                  ? "Accounts & Caregiver Assignments"
+                  : tab === "elders"
+                  ? "Seniors Overview & Monitoring"
+                  : "Activity History & Audit"}
+              </h1>
+              <p className="workspace-subtitle">
+                {selectedProfile
+                  ? "Review recent mood, activity patterns, and alert history"
+                  : tab === "overview"
+                  ? "At-a-glance summary of people and active care across Baselium+"
+                  : tab === "caregivers"
+                  ? "See which caregiver supports each senior and review caseload insights"
+                  : tab === "accounts"
+                  ? "Manage user accounts and pair seniors with caregivers"
+                  : tab === "elders"
+                  ? "Weekly check-in habits, assigned caregivers, and senior wellness profiles"
+                  : "Recent account and care actions recorded for safety"}
+              </p>
+            </div>
           </div>
           <div className="topbar-actions">
             <span className="live-status-chip">
@@ -569,18 +607,12 @@ export default function AdminDashboard() {
             </span>
             <button
               type="button"
-              className="secondary"
+              className="secondary btn-compact"
               onClick={load}
-              style={{ padding: "7px 14px", minHeight: 36, fontSize: 13 }}
+              aria-label="Refresh"
             >
-              <RefreshCw size={14} /> Refresh
-            </button>
-            <button
-              className="mobile-nav-toggle"
-              onClick={() => setMobileOpen(!mobileOpen)}
-              aria-label="Toggle Navigation"
-            >
-              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+              <RefreshCw size={14} aria-hidden="true" />
+              <span className="refresh-btn-label">Refresh</span>
             </button>
           </div>
         </header>
@@ -605,6 +637,7 @@ export default function AdminDashboard() {
               userId={selectedProfile}
               token={session.token}
               readOnly
+              backLabel="Back to dashboard"
               onBack={() => setSelectedProfile(null)}
             />
           ) : isLoading ? (
@@ -756,14 +789,21 @@ export default function AdminDashboard() {
                       </div>
 
                       {overviewInsights.weeklyCheckinChart.length > 0 ? (
-                        <div style={{ width: "100%", height: 240, marginTop: 4 }}>
+                        <div style={{ width: "100%", height: isMobile ? 210 : 240, marginTop: 4 }}>
                           <ResponsiveContainer width="100%" height="100%">
                             <BarChart
                               data={overviewInsights.weeklyCheckinChart}
-                              margin={{ top: 8, right: 12, left: -16, bottom: 4 }}
+                              margin={isMobile ? { top: 8, right: 6, left: -22, bottom: 4 } : { top: 8, right: 12, left: -16, bottom: 4 }}
                             >
                               <CartesianGrid strokeDasharray="3 3" stroke="#efede7" vertical={false} />
-                              <XAxis dataKey="name" fontSize={12} stroke="#5c6860" tickLine={false} />
+                              <XAxis
+                                dataKey="name"
+                                fontSize={isMobile ? 11 : 12}
+                                stroke="#5c6860"
+                                tickLine={false}
+                                interval={isMobile ? "preserveStartEnd" : 0}
+                                minTickGap={10}
+                              />
                               <YAxis allowDecimals={false} fontSize={12} stroke="#5c6860" tickLine={false} />
                               <Tooltip
                                 formatter={(value: any) => [`${value} check-ins`, "Past 7 days"]}
@@ -858,9 +898,8 @@ export default function AdminDashboard() {
                               </span>
                               <button
                                 type="button"
-                                className="secondary"
+                                className="secondary btn-compact"
                                 onClick={() => setSelectedProfile(elder.user_id)}
-                                style={{ padding: "6px 12px", minHeight: 32, fontSize: 12.5 }}
                               >
                                 Inspect
                               </button>
@@ -872,7 +911,7 @@ export default function AdminDashboard() {
 
                     {/* Bottom Insights Row: Caregiver Workload + Recent Activity */}
                     <section className="card col-span-6">
-                      <div className="spread" style={{ marginBottom: 14 }}>
+                      <div className="spread" style={{ marginBottom: 14, flexWrap: "wrap" }}>
                         <div>
                           <h2 style={{ marginBottom: 4 }}>Caregiver Workload</h2>
                           <p className="muted" style={{ margin: 0 }}>
@@ -935,7 +974,7 @@ export default function AdminDashboard() {
                     </section>
 
                     <section className="card col-span-6">
-                      <div className="spread" style={{ marginBottom: 14 }}>
+                      <div className="spread" style={{ marginBottom: 14, flexWrap: "wrap" }}>
                         <div>
                           <h2 style={{ marginBottom: 4 }}>Recent Platform Activity</h2>
                           <p className="muted" style={{ margin: 0 }}>
@@ -1071,7 +1110,7 @@ export default function AdminDashboard() {
                   {/* Filter & Search Toolbar */}
                   <div className="card" style={{ padding: "18px 22px", marginBottom: 20 }}>
                     <div className="spread" style={{ flexWrap: "wrap", gap: 12 }}>
-                      <div style={{ flex: "1 1 260px", minWidth: 220 }}>
+                      <div className="caregiver-search-box">
                         <div className="input-icon-wrapper">
                           <span className="input-icon-prefix">
                             <Search size={16} />
@@ -1222,12 +1261,11 @@ export default function AdminDashboard() {
                                   {cg.caregiverId > 0 && (
                                     <button
                                       type="button"
-                                      className="secondary"
+                                      className="secondary btn-compact"
                                       onClick={() => {
                                         setForm((prev) => ({ ...prev, caregiver_id: cg.caregiverId }));
                                         setTab("accounts");
                                       }}
-                                      style={{ padding: "6px 12px", minHeight: 32, fontSize: 12.5 }}
                                     >
                                       Assign senior →
                                     </button>
@@ -1255,9 +1293,8 @@ export default function AdminDashboard() {
                                       )}
                                       <button
                                         type="button"
-                                        className="secondary"
+                                        className="secondary btn-compact"
                                         onClick={() => setSelectedProfile(elder.user_id)}
-                                        style={{ padding: "5px 11px", minHeight: 30, fontSize: 12 }}
                                       >
                                         Inspect
                                       </button>
@@ -1282,15 +1319,7 @@ export default function AdminDashboard() {
                       Assign caregiver to senior
                     </h2>
                     <p className="muted">Connect a senior with a dedicated caregiver.</p>
-                    <form
-                      onSubmit={assign}
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                        gap: 14,
-                        alignItems: "end",
-                      }}
-                    >
+                    <form onSubmit={assign} className="admin-assign-grid">
                       <div>
                         <label htmlFor="admin-elder-id">Senior</label>
                         <select
@@ -1390,7 +1419,7 @@ export default function AdminDashboard() {
                       </div>
                     </div>
 
-                    <div className="table-scroll">
+                    <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Platform accounts">
                       <table>
                         <thead>
                           <tr>
@@ -1405,7 +1434,7 @@ export default function AdminDashboard() {
                             const accountEmail = a.email || (a as any).Email || "No email";
                             return (
                               <tr key={a.account_id}>
-                                <td>
+                                <td data-label="Account">
                                   {a.full_name ? (
                                     <div>
                                       <strong style={{ color: "var(--text)" }}>{a.full_name}</strong>
@@ -1415,36 +1444,35 @@ export default function AdminDashboard() {
                                     <strong style={{ color: "var(--text)" }}>{accountEmail}</strong>
                                   )}
                                 </td>
-                                <td>
+                                <td data-label="Role">
                                   <span className="role-badge">{a.Role || (a as any).role || "Member"}</span>
                                 </td>
-                                <td>
+                                <td data-label="Status">
                                   {a.active ? (
                                     <span className="status-pill-good">Active</span>
                                   ) : (
                                     <span className="muted">Inactive</span>
                                   )}
                                 </td>
-                                <td style={{ textAlign: "right" }}>
-                                  <div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "nowrap" }}>
+                                <td className="table-actions-cell" style={{ textAlign: "right" }}>
+                                  <div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
                                     <button
                                       type="button"
-                                      className="secondary"
+                                      className="secondary btn-compact"
                                       disabled={actionLoadingId === a.account_id || a.account_id === session.account_id}
                                       onClick={() => handleToggleActive(a.account_id)}
-                                      style={{ padding: "6px 14px", fontSize: 13, minHeight: 34 }}
                                       title={a.account_id === session.account_id ? "Cannot deactivate own admin account" : ""}
                                     >
                                       {a.active ? "Deactivate" : "Activate"}
                                     </button>
                                     <button
                                       type="button"
-                                      className="secondary"
+                                      className="secondary btn-compact"
                                       onClick={() => {
                                         setResetModal({ isOpen: true, accountId: a.account_id, email: accountEmail });
                                         setNewPassword("");
                                       }}
-                                      style={{ padding: "6px 14px", fontSize: 13, minHeight: 34, whiteSpace: "nowrap" }}
+                                      style={{ whiteSpace: "nowrap" }}
                                     >
                                       <KeyRound size={13} /> Reset Password
                                     </button>
@@ -1464,19 +1492,18 @@ export default function AdminDashboard() {
 
                     {resetModal.isOpen && (
                       <div
-                        style={{
-                          position: "fixed",
-                          inset: 0,
-                          backgroundColor: "rgba(24, 34, 28, 0.45)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          zIndex: 100,
-                          padding: 16,
+                        className="modal-overlay"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="reset-pw-title"
+                        onClick={(e) => {
+                          if (e.target === e.currentTarget) {
+                            setResetModal({ isOpen: false, accountId: 0, email: "" });
+                          }
                         }}
                       >
-                        <div className="card" style={{ maxWidth: 420, width: "100%", margin: 0 }}>
-                          <h3 style={{ marginTop: 0, fontSize: 19 }}>Reset Password</h3>
+                        <div className="modal-card">
+                          <h3 id="reset-pw-title" style={{ marginTop: 0, fontSize: 19 }}>Reset Password</h3>
                           <p className="muted" style={{ fontSize: 14 }}>
                             Enter a new password for <strong>{resetModal.email}</strong>.
                           </p>
@@ -1488,12 +1515,13 @@ export default function AdminDashboard() {
                                 type="password"
                                 required
                                 minLength={8}
+                                autoFocus
                                 placeholder="Create a new password"
                                 value={newPassword}
                                 onChange={(e) => setNewPassword(e.target.value)}
                               />
                             </div>
-                            <div className="row" style={{ justifyContent: "flex-end", gap: 10 }}>
+                            <div className="row" style={{ justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
                               <button
                                 type="button"
                                 className="secondary"
@@ -1514,144 +1542,160 @@ export default function AdminDashboard() {
               )}
 
               {tab === "elders" && (
-                <section className="card elder-view-card" aria-labelledby="elder-view-title">
-                  <div className="spread audit-heading">
-                    <div>
-                      <h2 id="elder-view-title">Senior activity monitoring</h2>
-                      <p className="muted">Weekly check-in habits, mood summary, and assigned caregivers.</p>
+                <>
+                  <div className="view-toggle-bar">
+                    <h2 style={{ fontSize: 18, margin: 0, fontWeight: 700 }}>
+                      All Registered Seniors ({elders.length})
+                    </h2>
+                    <div className="segmented-toggle" role="group" aria-label="Senior view format">
+                      <button
+                        type="button"
+                        className={elderViewMode === "table" ? "active" : ""}
+                        onClick={() => setElderViewMode("table")}
+                      >
+                        <ListFilter size={14} style={{ marginRight: 4 }} /> Monitoring Table
+                      </button>
+                      <button
+                        type="button"
+                        className={elderViewMode === "cards" ? "active" : ""}
+                        onClick={() => setElderViewMode("cards")}
+                      >
+                        <LayoutGrid size={14} style={{ marginRight: 4 }} /> Profile Cards
+                      </button>
                     </div>
-                    <button className="secondary" onClick={load}>
-                      <RefreshCw size={14} /> Refresh
-                    </button>
                   </div>
-                  <div style={{ marginTop: 14, marginBottom: 16 }}>
-                    <label htmlFor="elder-search">Search senior or caregiver</label>
-                    <div className="input-icon-wrapper">
-                      <span className="input-icon-prefix">
-                        <Search size={16} />
-                      </span>
-                      <input
-                        id="elder-search"
-                        className="input-with-prefix"
-                        value={elderQuery}
-                        onChange={(e) => setElderQuery(e.target.value)}
-                        placeholder="Search by senior name or caregiver..."
-                      />
-                    </div>
-                    <p className="muted audit-result-count" style={{ marginTop: 8 }}>
-                      Showing {filteredElders.length} of {elders.length} seniors
-                    </p>
-                  </div>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Senior</th>
-                          <th>Last check-in</th>
-                          <th>This week</th>
-                          <th>Typical mood & activity</th>
-                          <th>Open alerts</th>
-                          <th>Caregivers</th>
-                          <th style={{ textAlign: "right" }}>Profile</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredElders.map((elder) => (
-                          <tr key={elder.user_id}>
-                            <td>
-                              <strong>{elder.full_name}</strong>
-                            </td>
-                            <td className="muted">
-                              {formatFriendlyDateTime(elder.last_checkin, "No check-ins yet")}
-                            </td>
-                            <td>
-                              <strong>{formatCheckinFrequencyWords(elder.checkins_last_7_days)}</strong>
-                              <div className="muted" style={{ fontSize: 12 }}>
-                                {elder.total_checkins === 0
-                                  ? "No check-ins overall"
-                                  : `${formatCountInWords(elder.total_checkins, "check-in")} overall`}
-                              </div>
-                            </td>
-                            <td>
-                              {elder.avg_mood_last_7_days != null ? (
-                                <div style={{ fontSize: 13 }}>
-                                  <div>
-                                    Mood: <strong>{formatMoodSummary(elder.avg_mood_last_7_days)}</strong>
-                                  </div>
-                                  <div className="muted">
-                                    Activity: {formatActivitySummary(elder.avg_activity_last_7_days)}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="muted">Still gathering data</span>
-                              )}
-                            </td>
-                            <td>
-                              {elder.open_alert_count > 0 ? (
-                                <span className="severity high" style={{ fontSize: 12 }}>
-                                  {formatCountInWords(elder.open_alert_count, "alert")}
-                                </span>
-                              ) : (
-                                <span className="status-pill-good">All clear</span>
-                              )}
-                            </td>
-                            <td>
-                              {elder.caregivers && elder.caregivers.length > 0 ? (
-                                <div className="partner-list">
-                                  {elder.caregivers.map((c) => (
-                                    <span className="partner-tag" key={c.caregiver_id}>
-                                      {c.full_name}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="muted">Unassigned</span>
-                              )}
-                            </td>
-                            <td style={{ textAlign: "right" }}>
-                              <button
-                                type="button"
-                                className="secondary"
-                                onClick={() => setSelectedProfile(elder.user_id)}
-                                style={{ padding: "6px 12px", fontSize: 12.5, minHeight: 32, whiteSpace: "nowrap" }}
-                              >
-                                <Eye size={13} /> View Profile
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {filteredElders.length === 0 && (
-                    <div className="empty-state">No seniors match that search query.</div>
-                  )}
-                </section>
-              )}
 
-              {tab === "profiles" && (
-                <ElderProfileCardsView
-                  token={session.token}
-                  allowAssignment={false}
-                  onSelectElder={setSelectedProfile}
-                />
+                  {elderViewMode === "cards" ? (
+                    <ElderProfileCardsView
+                      token={session.token}
+                      allowAssignment={false}
+                      onSelectElder={setSelectedProfile}
+                    />
+                  ) : (
+                    <section className="card elder-view-card" aria-labelledby="elder-view-title">
+                      <div className="spread audit-heading" style={{ flexWrap: "wrap" }}>
+                        <div>
+                          <h2 id="elder-view-title">Senior activity monitoring</h2>
+                          <p className="muted">Weekly check-in habits, mood summary, and assigned caregivers.</p>
+                        </div>
+                        <span className="role-badge" style={{ fontSize: 12.5 }}>
+                          Showing {filteredElders.length} of {elders.length}
+                        </span>
+                      </div>
+                      <div style={{ marginTop: 14, marginBottom: 16 }}>
+                        <label htmlFor="elder-search">Search senior or caregiver</label>
+                        <div className="input-icon-wrapper">
+                          <span className="input-icon-prefix">
+                            <Search size={16} aria-hidden="true" />
+                          </span>
+                          <input
+                            id="elder-search"
+                            className="input-with-prefix"
+                            value={elderQuery}
+                            onChange={(e) => setElderQuery(e.target.value)}
+                            placeholder="Search by senior name or caregiver..."
+                          />
+                        </div>
+                      </div>
+                      <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Senior activity monitoring">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Senior</th>
+                              <th>Last check-in</th>
+                              <th>This week</th>
+                              <th>Typical mood & activity</th>
+                              <th>Open alerts</th>
+                              <th>Caregivers</th>
+                              <th style={{ textAlign: "right" }}>Profile</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredElders.map((elder) => (
+                              <tr key={elder.user_id}>
+                                <td data-label="Senior">
+                                  <strong>{elder.full_name}</strong>
+                                </td>
+                                <td data-label="Last check-in" className="muted">
+                                  {formatFriendlyDateTime(elder.last_checkin, "No check-ins yet")}
+                                </td>
+                                <td data-label="This week">
+                                  <strong>{formatCheckinFrequencyWords(elder.checkins_last_7_days)}</strong>
+                                  <div className="muted" style={{ fontSize: 12 }}>
+                                    {elder.total_checkins === 0
+                                      ? "No check-ins overall"
+                                      : `${formatCountInWords(elder.total_checkins, "check-in")} overall`}
+                                  </div>
+                                </td>
+                                <td data-label="Mood & activity">
+                                  {elder.avg_mood_last_7_days != null ? (
+                                    <div style={{ fontSize: 13 }}>
+                                      <div>
+                                        Mood: <strong>{formatMoodSummary(elder.avg_mood_last_7_days)}</strong>
+                                      </div>
+                                      <div className="muted">
+                                        Activity: {formatActivitySummary(elder.avg_activity_last_7_days)}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span className="muted">Still gathering data</span>
+                                  )}
+                                </td>
+                                <td data-label="Open alerts">
+                                  {elder.open_alert_count > 0 ? (
+                                    <span className="severity high" style={{ fontSize: 12 }}>
+                                      {formatCountInWords(elder.open_alert_count, "alert")}
+                                    </span>
+                                  ) : (
+                                    <span className="status-pill-good">All clear</span>
+                                  )}
+                                </td>
+                                <td data-label="Caregivers">
+                                  {elder.caregivers && elder.caregivers.length > 0 ? (
+                                    <div className="partner-list">
+                                      {elder.caregivers.map((c) => (
+                                        <span className="partner-tag" key={c.caregiver_id}>
+                                          {c.full_name}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="muted">Unassigned</span>
+                                  )}
+                                </td>
+                                <td className="table-actions-cell" style={{ textAlign: "right" }}>
+                                  <button
+                                    type="button"
+                                    className="secondary btn-compact"
+                                    onClick={() => setSelectedProfile(elder.user_id)}
+                                    style={{ whiteSpace: "nowrap" }}
+                                  >
+                                    <Eye size={13} /> View Profile
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {filteredElders.length === 0 && (
+                        <div className="empty-state">No seniors match that search query.</div>
+                      )}
+                    </section>
+                  )}
+                </>
               )}
 
               {tab === "audit" && (
                 <section className="card audit-log-card" aria-labelledby="audit-log-title">
-                  <div className="spread audit-heading">
+                  <div className="spread audit-heading" style={{ flexWrap: "wrap" }}>
                     <div>
                       <h2 id="audit-log-title">Activity history explorer</h2>
                       <p className="muted">Plain-language log of actions taken across Baselium+.</p>
                     </div>
-                    <div className="row" style={{ gap: 8 }}>
-                      <button className="secondary" onClick={exportAuditCSV} title="Export filtered activity logs as CSV">
-                        <Download size={14} /> Export CSV
-                      </button>
-                      <button className="secondary" onClick={load}>
-                        <RefreshCw size={14} /> Refresh
-                      </button>
-                    </div>
+                    <button className="secondary btn-compact" onClick={exportAuditCSV} title="Export filtered activity logs as CSV">
+                      <Download size={14} aria-hidden="true" /> Export CSV
+                    </button>
                   </div>
                   <div style={{ marginTop: 14, marginBottom: 16 }}>
                     <label htmlFor="audit-search">Search actions or accounts</label>
@@ -1671,7 +1715,7 @@ export default function AdminDashboard() {
                       Showing {filteredAuditLogs.length} of {auditLogs.length} entries
                     </p>
                   </div>
-                  <div className="table-scroll">
+                  <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Activity history explorer">
                     <table>
                       <thead>
                         <tr>
@@ -1684,16 +1728,16 @@ export default function AdminDashboard() {
                       <tbody>
                         {filteredAuditLogs.map((log) => (
                           <tr key={log.log_id}>
-                            <td className="muted" style={{ whiteSpace: "nowrap" }}>
+                            <td data-label="When" className="muted" style={{ whiteSpace: "nowrap" }}>
                               <time dateTime={log.created_at}>{formatFriendlyDateTime(log.created_at)}</time>
                             </td>
-                            <td>
+                            <td data-label="Account">
                               <strong>{log.account_email || "System"}</strong>
                             </td>
-                            <td>
+                            <td data-label="What happened">
                               <span className="audit-action">{formatAuditActionWords(log.action)}</span>
                             </td>
-                            <td className="muted">{formatAuditTargetWords(log.target_type)}</td>
+                            <td data-label="Area" className="muted">{formatAuditTargetWords(log.target_type)}</td>
                           </tr>
                         ))}
                       </tbody>

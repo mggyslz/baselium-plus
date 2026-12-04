@@ -20,8 +20,7 @@ import {
   Zap,
   CheckCircle2,
   Mic,
-  ChevronDown,
-  ChevronUp,
+  History,
   WifiOff,
   HeartHandshake,
   CalendarHeart,
@@ -64,6 +63,18 @@ export default function ElderCheckin() {
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [pendingQueueLength, setPendingQueueLength] = useState(0);
   const [showWatchConcept, setShowWatchConcept] = useState(false);
+
+  useEffect(() => {
+    if (!showWatchConcept && !isHistoryOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (showWatchConcept) setShowWatchConcept(false);
+        else if (isHistoryOpen) setIsHistoryOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showWatchConcept, isHistoryOpen]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -211,36 +222,125 @@ export default function ElderCheckin() {
 
   return (
     <div className="container">
-      {/* Ambient Offline Banner */}
-      {(isOffline || !navigator.onLine) && (
-        <div className="offline-status-banner" role="status">
-          <WifiOff size={20} style={{ flexShrink: 0 }} />
-          <div>
-            <strong>You are currently offline.</strong> You can still fill out your check-in below. We will keep it safe and send it automatically when your internet reconnects.
+      <div className="elder-single-shell">
+        {/* Ambient Offline Banner */}
+        {(isOffline || !navigator.onLine) && (
+          <div className="offline-status-banner" role="status">
+            <WifiOff size={20} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <div>
+              <strong>You are currently offline.</strong> You can still fill out your check-in below. We will keep it safe and send it automatically when your internet reconnects.
+            </div>
+          </div>
+        )}
+
+        {/* Top Live Summary Banner & On-Demand Option Popups */}
+        <div className="green-summary-card">
+          <div className="green-summary-header">
+            <span className="green-summary-title">Your check-in summary right now</span>
+            <div className="summary-action-pills">
+              <button
+                type="button"
+                className="summary-action-btn"
+                onClick={() => setIsHistoryOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={isHistoryOpen}
+              >
+                <History size={15} aria-hidden="true" />
+                <span>Your recent check-ins</span>
+                {history.length > 0 && <span className="summary-action-count">{history.length}</span>}
+              </button>
+              <button
+                type="button"
+                className="summary-action-btn"
+                onClick={() => setShowWatchConcept(true)}
+                aria-haspopup="dialog"
+                aria-expanded={showWatchConcept}
+              >
+                <Watch size={15} aria-hidden="true" />
+                <span>Preview Watch</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="green-summary-grid">
+            <div className="green-summary-item">
+              <div className="green-summary-icon" aria-hidden="true">
+                <HeartHandshake size={18} />
+              </div>
+              <div>
+                <div className="green-summary-label">Selected mood</div>
+                <div className="green-summary-value">{formatMoodWord(mood)}</div>
+              </div>
+            </div>
+
+            <div className="green-summary-item">
+              <div className="green-summary-icon" aria-hidden="true">
+                <Footprints size={18} />
+              </div>
+              <div>
+                <div className="green-summary-label">Selected activity</div>
+                <div className="green-summary-value">{formatActivityWord(activity)}</div>
+              </div>
+            </div>
+
+            <div className="green-summary-item">
+              <div className="green-summary-icon" aria-hidden="true">
+                <CalendarHeart size={18} />
+              </div>
+              <div>
+                <div className="green-summary-label">Last saved check-in</div>
+                <div className="green-summary-value" style={{ fontSize: 14 }}>
+                  {latestCheckin ? formatFriendlyDateTime(latestCheckin.checkin_time) : "First check-in"}
+                </div>
+              </div>
+            </div>
+
+            <div className="green-summary-item">
+              <div className="green-summary-icon" aria-hidden="true">
+                <CheckCircle2 size={18} />
+              </div>
+              <div>
+                <div className="green-summary-label">Saved check-ins</div>
+                <div className="green-summary-value" style={{ fontSize: 14 }}>
+                  {history.length === 0 ? "None yet" : formatCountInWords(history.length, "entry", "entries")}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-      )}
 
-      <div className="elder-desktop-grid">
-        {/* Left Primary Column: Daily Check-in Form */}
-        <div className="card" style={{ padding: "30px 28px" }}>
-          <div style={{ marginBottom: 24 }}>
+        {pendingQueueLength > 0 && (
+          <div className="offline-status-banner" role="status">
+            <ActivityIcon size={18} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <div>
+              <strong>
+                {pendingQueueLength} pending check-in{pendingQueueLength > 1 ? "s" : ""}
+              </strong>{" "}
+              — Saved safely offline. They will be sent automatically once you reconnect.
+            </div>
+          </div>
+        )}
+
+        {/* Primary Daily Check-in Form */}
+        <div className="card">
+          <div style={{ marginBottom: 18 }}>
             <span className="role-badge" style={{ marginBottom: 8, display: "inline-block" }}>
               Daily Wellness Check-in
             </span>
-            <h2 style={{ fontSize: 26, margin: "4px 0 8px", color: "var(--text)" }}>
-              How are you feeling today?
-            </h2>
+            <h2 className="card-hero-heading">How are you feeling today?</h2>
             <p className="rating-hint">
-              Tap the pictures that match your day, {firstName}. Your care team is always here for you.
+              Pick a reaction for your mood and activity, {firstName}. Your care team is always here for you.
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="stack" style={{ maxWidth: "100%", gap: 28 }}>
-            {/* Mood Selector */}
+          <form onSubmit={handleSubmit} className="stack" style={{ maxWidth: "100%", gap: 20 }}>
+            {/* Mood Reaction Bar */}
             <div className="rating-section">
-              <label id="mood-label">How is your mood today?</label>
-              <div className="rating-grid" role="radiogroup" aria-labelledby="mood-label">
+              <div className="reaction-header">
+                <label id="mood-label">How is your mood today?</label>
+                <span className="reaction-selected-badge">{formatMoodWord(mood)}</span>
+              </div>
+              <div className="reaction-dock" role="radiogroup" aria-labelledby="mood-label">
                 {MOOD_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   const isSelected = mood === opt.value;
@@ -251,23 +351,27 @@ export default function ElderCheckin() {
                       role="radio"
                       aria-checked={isSelected}
                       aria-label={`${opt.value} - ${opt.label}`}
-                      className={`rating-btn ${isSelected ? "selected" : ""}`}
+                      className={`reaction-btn ${isSelected ? "selected" : ""}`}
+                      style={{ ["--reaction-color" as string]: opt.color }}
                       onClick={() => setMood(opt.value)}
                     >
-                      <span className="rating-icon" aria-hidden="true">
-                        <Icon size={28} color={isSelected ? "#ffffff" : "#5c6860"} />
+                      <span className="reaction-circle" aria-hidden="true">
+                        <Icon size={21} color={isSelected ? "#ffffff" : opt.color} />
                       </span>
-                      <span className="rating-text">{opt.label}</span>
+                      <span className="reaction-label">{opt.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Activity Selector */}
+            {/* Activity Reaction Bar */}
             <div className="rating-section">
-              <label id="activity-label">How active were you today?</label>
-              <div className="rating-grid" role="radiogroup" aria-labelledby="activity-label">
+              <div className="reaction-header">
+                <label id="activity-label">How active were you today?</label>
+                <span className="reaction-selected-badge">{formatActivityWord(activity)}</span>
+              </div>
+              <div className="reaction-dock" role="radiogroup" aria-labelledby="activity-label">
                 {ACTIVITY_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   const isSelected = activity === opt.value;
@@ -278,13 +382,14 @@ export default function ElderCheckin() {
                       role="radio"
                       aria-checked={isSelected}
                       aria-label={`${opt.value} - ${opt.label}`}
-                      className={`rating-btn ${isSelected ? "selected" : ""}`}
+                      className={`reaction-btn ${isSelected ? "selected" : ""}`}
+                      style={{ ["--reaction-color" as string]: opt.color }}
                       onClick={() => setActivity(opt.value)}
                     >
-                      <span className="rating-icon" aria-hidden="true">
-                        <Icon size={28} color={isSelected ? "#ffffff" : "#5c6860"} />
+                      <span className="reaction-circle" aria-hidden="true">
+                        <Icon size={21} color={isSelected ? "#ffffff" : opt.color} />
                       </span>
-                      <span className="rating-text">{opt.label}</span>
+                      <span className="reaction-label">{opt.label}</span>
                     </button>
                   );
                 })}
@@ -302,17 +407,17 @@ export default function ElderCheckin() {
                     onClick={handleVoiceNote}
                     title="Speak your note aloud"
                   >
-                    <Mic size={15} /> {isListening ? "Listening…" : "Speak a Note"}
+                    <Mic size={15} aria-hidden="true" /> {isListening ? "Listening…" : "Speak a Note"}
                   </button>
                 )}
               </div>
               <textarea
                 id="checkin-note"
-                rows={3}
+                rows={2}
                 placeholder="For example: Went for a gentle walk, had tea in the garden, slept well..."
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                style={{ fontSize: 16, padding: 15, minHeight: 94 }}
+                style={{ fontSize: 15, padding: "12px 14px", minHeight: 74 }}
               />
             </div>
 
@@ -359,176 +464,110 @@ export default function ElderCheckin() {
             </div>
           )}
         </div>
+      </div>
 
-        {/* Right Column: Friendly Today Summary & Recent History */}
-        <div>
-          <div className="green-summary-card">
-            <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.85, marginBottom: 14 }}>
-              Your check-in summary right now
-            </div>
-            <div className="green-summary-grid two-col">
-              <div className="green-summary-item">
-                <div className="green-summary-icon">
-                  <HeartHandshake size={18} />
-                </div>
-                <div>
-                  <div className="green-summary-label">Selected mood</div>
-                  <div className="green-summary-value">{formatMoodWord(mood)}</div>
-                </div>
-              </div>
-
-              <div className="green-summary-item">
-                <div className="green-summary-icon">
-                  <Footprints size={18} />
-                </div>
-                <div>
-                  <div className="green-summary-label">Selected activity</div>
-                  <div className="green-summary-value">{formatActivityWord(activity)}</div>
-                </div>
-              </div>
-
-              <div className="green-summary-item">
-                <div className="green-summary-icon">
-                  <CalendarHeart size={18} />
-                </div>
-                <div>
-                  <div className="green-summary-label">Last saved check-in</div>
-                  <div className="green-summary-value" style={{ fontSize: 14 }}>
-                    {latestCheckin ? formatFriendlyDateTime(latestCheckin.checkin_time) : "First check-in"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="green-summary-item">
-                <div className="green-summary-icon">
-                  <CheckCircle2 size={18} />
-                </div>
-                <div>
-                  <div className="green-summary-label">Saved check-ins</div>
-                  <div className="green-summary-value" style={{ fontSize: 14 }}>
-                    {history.length === 0 ? "None yet" : formatCountInWords(history.length, "entry", "entries")}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {pendingQueueLength > 0 && (
-            <div className="card" style={{ backgroundColor: "var(--medium-bg)", borderColor: "var(--medium-border)" }}>
-              <h2
-                style={{
-                  fontSize: 16,
-                  margin: 0,
-                  color: "var(--medium-text)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <ActivityIcon size={18} />
-                {pendingQueueLength} pending check-in{pendingQueueLength > 1 ? "s" : ""}
-              </h2>
-              <p style={{ margin: "6px 0 0", fontSize: 14, color: "var(--medium-text)" }}>
-                Saved safely offline. They will be sent automatically once you reconnect.
-              </p>
-            </div>
-          )}
-
-          {/* History Card */}
-          <div className="card">
-            <button
-              type="button"
-              className="collapsible-header"
-              onClick={() => setIsHistoryOpen((prev) => !prev)}
-              aria-expanded={isHistoryOpen}
-              aria-controls="checkin-history-content"
-            >
-              <h2
-                style={{
-                  fontSize: 18,
-                  margin: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                Your recent check-ins
+      {/* Recent Check-ins Popup Modal */}
+      {isHistoryOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recent-checkins-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsHistoryOpen(false);
+          }}
+        >
+          <div className="modal-card modal-wide">
+            <div className="modal-header">
+              <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+                <h2 id="recent-checkins-title" style={{ fontSize: 18, margin: 0 }}>
+                  Your recent check-ins
+                </h2>
                 {history.length > 0 && (
                   <span className="role-badge" style={{ fontSize: 12 }}>
                     {formatCountInWords(history.length, "entry", "entries")}
                   </span>
                 )}
-              </h2>
-              <span className="collapsible-toggle-pill">
-                {isHistoryOpen ? "Hide" : "Show"}
-                {isHistoryOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
-              </span>
-            </button>
+              </div>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setIsHistoryOpen(false)}
+                aria-label="Close recent check-ins"
+                autoFocus
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
 
-            {isHistoryOpen && (
-              <div id="checkin-history-content" style={{ marginTop: 18 }}>
-                {history.length === 0 && <div className="empty-state">No check-ins saved yet.</div>}
-                {history.length > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    {history.map((h) => (
+            {history.length === 0 ? (
+              <div className="empty-state">No check-ins saved yet.</div>
+            ) : (
+              <div className="modal-scroll-list">
+                {history.map((h) => (
+                  <div
+                    key={h.checkin_id}
+                    style={{
+                      background: "var(--bg)",
+                      border: "1px solid var(--border)",
+                      borderRadius: 14,
+                      padding: "13px 15px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <div className="spread" style={{ flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 14, color: "var(--text)" }}>
+                        {formatFriendlyDateTime(h.checkin_time)}
+                      </strong>
+                      <div className="row" style={{ gap: 12 }}>
+                        <span className="row" style={{ gap: 5, fontSize: 14, fontWeight: 600 }}>
+                          {renderMoodIcon(h.mood, 17)}
+                          <span>{formatMoodWord(h.mood)}</span>
+                        </span>
+                        <span className="row" style={{ gap: 5, fontSize: 14, fontWeight: 600 }}>
+                          {renderActivityIcon(h.activity_level, 17)}
+                          <span>{formatActivityWord(h.activity_level)}</span>
+                        </span>
+                      </div>
+                    </div>
+                    {h.notes && (
                       <div
-                        key={h.checkin_id}
+                        className="elder-quote-box"
                         style={{
-                          background: "var(--bg)",
-                          border: "1px solid var(--border)",
-                          borderRadius: 14,
-                          padding: "14px 16px",
+                          padding: "9px 13px",
+                          background: "#ffffff",
                           display: "flex",
-                          flexDirection: "column",
-                          gap: 8,
+                          gap: 6,
+                          alignItems: "flex-start",
                         }}
                       >
-                        <div className="spread" style={{ flexWrap: "wrap" }}>
-                          <strong style={{ fontSize: 14, color: "var(--text)" }}>
-                            {formatFriendlyDateTime(h.checkin_time)}
-                          </strong>
-                          <div className="row" style={{ gap: 12 }}>
-                            <span className="row" style={{ gap: 5, fontSize: 14, fontWeight: 600 }}>
-                              {renderMoodIcon(h.mood, 18)}
-                              <span>{formatMoodWord(h.mood)}</span>
-                            </span>
-                            <span className="row" style={{ gap: 5, fontSize: 14, fontWeight: 600 }}>
-                              {renderActivityIcon(h.activity_level, 18)}
-                              <span>{formatActivityWord(h.activity_level)}</span>
-                            </span>
-                          </div>
-                        </div>
-                        {h.notes && (
-                          <div className="elder-quote-box" style={{ padding: "10px 14px", background: "#ffffff", display: "flex", gap: 6, alignItems: "flex-start" }}>
-                            <span className="elder-quote-mark" aria-hidden="true" style={{ fontSize: 18 }}>“</span>
-                            <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>{h.notes}</span>
-                          </div>
-                        )}
+                        <span className="elder-quote-mark" aria-hidden="true" style={{ fontSize: 18 }}>
+                          “
+                        </span>
+                        <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>{h.notes}</span>
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
+                ))}
               </div>
             )}
           </div>
-
-          {/* Smartwatch Companion Conceptual Prototype (D20) */}
-          <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div>
-              <h2 style={{ fontSize: 16, margin: 0 }}>Smartwatch Companion (Concept)</h2>
-              <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
-                Preview how daily check-ins would look on a wearable watch screen.
-              </p>
-            </div>
-            <button type="button" className="secondary" onClick={() => setShowWatchConcept(true)}>
-              <Watch size={16} /> Preview Watch
-            </button>
-          </div>
         </div>
-      </div>
+      )}
 
+      {/* Smartwatch Companion Concept Modal */}
       {showWatchConcept && (
-        <div className="watch-prototype-overlay" role="dialog" aria-modal="true" aria-label="Smartwatch Concept Preview">
+        <div
+          className="watch-prototype-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Smartwatch Concept Preview"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowWatchConcept(false);
+          }}
+        >
           <div className="watch-prototype-modal">
             <div className="spread">
               <strong style={{ fontSize: 16 }}>Smartwatch Concept</strong>
@@ -537,8 +576,9 @@ export default function ElderCheckin() {
                 className="link-btn"
                 onClick={() => setShowWatchConcept(false)}
                 aria-label="Close watch preview"
+                autoFocus
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
             <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>

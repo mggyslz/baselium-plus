@@ -121,11 +121,6 @@ accessible experience before adding broad new backend modules:
       states, keyboard navigation, and responsive layouts.
 - [x] Implement missed-check-in escalation tiers (Tier 1/2/3 in `internal/anomaly` + `cmd/worker`); external emergency contact dispatch remains deferred per D17.
 
-### Caregiver-facing UX
-- [ ] Caregiver alert digest: batch low-severity alerts into a daily summary
-      instead of real-time push for everything
-- [ ] Scheduled report emailing: auto-generate and email a weekly PDF report
-      to caregivers instead of manual download
 
 ### Frontend follow-up (priority order)
 - [x] Make Family Viewer access invitation-only: remove or restrict public family signup so

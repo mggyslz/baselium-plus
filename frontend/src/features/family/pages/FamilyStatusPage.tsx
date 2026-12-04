@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../shared/api/client";
 import { useAuth } from "../../auth/auth.context";
 import { formatCountInWords, formatFriendlyDateTime } from "../../../shared/utils/humanize";
-import { HeartHandshake, ShieldCheck, AlertCircle, Clock, CheckCircle2, UserCheck, Lock } from "lucide-react";
+import { ShieldCheck, AlertCircle, Clock, CheckCircle2, UserCheck, Lock } from "lucide-react";
 
 export default function FamilyStatus() {
   const { session } = useAuth();
@@ -46,36 +46,35 @@ export default function FamilyStatus() {
 
   return (
     <div className="container">
-      <div className="family-desktop-grid">
-        {/* Left Column: Main Peace of Mind Card */}
-        <div className="card" style={{ padding: "30px 28px" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
-            <div>
-              <span className="role-badge" style={{ marginBottom: 8, display: "inline-block" }}>
+      <div className="family-single-shell">
+        <div className="card">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <span className="role-badge" style={{ marginBottom: 6, display: "inline-block" }}>
                 Family Care Circle
               </span>
-              <h2 style={{ fontSize: 26, margin: 0, color: "var(--text)" }}>{status.elder_name}</h2>
+              <h2 className="card-hero-heading" style={{ margin: 0 }}>
+                {status.elder_name}
+              </h2>
             </div>
-            <div
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: "50%",
-                background: "var(--primary-light)",
-                color: "var(--primary)",
-                border: "2px solid var(--primary-border)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <HeartHandshake size={26} />
-            </div>
+            <span className="status-pill-good" style={{ fontSize: 12.5 }}>
+              <UserCheck size={14} aria-hidden="true" />
+              Care team monitoring active
+            </span>
           </div>
 
           <div className={`peace-card-hero ${isAllClear ? "good" : "attention"}`}>
-            <div className="peace-card-hero-icon">
-              {isAllClear ? <CheckCircle2 size={26} /> : <AlertCircle size={26} />}
+            <div className="peace-card-hero-icon" aria-hidden="true">
+              {isAllClear ? <CheckCircle2 size={24} /> : <AlertCircle size={24} />}
             </div>
             <div>
               <div className="peace-card-hero-title">
@@ -89,73 +88,54 @@ export default function FamilyStatus() {
             </div>
           </div>
 
-          {/* Status Metrics List */}
-          <div style={{ marginTop: 22 }}>
-            <div className="family-meta-row">
-              <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Clock size={18} color="var(--primary)" /> Last check-in
+          <div className="family-meta-grid">
+            <div className="family-meta-box">
+              <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Clock size={15} color="var(--primary)" aria-hidden="true" />
+                Last check-in
               </span>
               <strong className="family-meta-val">
                 {formatFriendlyDateTime(status.last_checkin, "No check-ins logged yet")}
               </strong>
             </div>
 
-            <div className="family-meta-row">
-              <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <ShieldCheck size={18} color="var(--primary)" /> Open high-priority alerts
+            <div className="family-meta-box">
+              <span className="family-meta-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <ShieldCheck size={15} color="var(--primary)" aria-hidden="true" />
+                Open high-priority alerts
               </span>
-              <span className="family-meta-val">
+              <div className="family-meta-val">
                 {status.open_high_severity_alerts > 0 ? (
-                  <span className="severity high" style={{ fontSize: 13 }}>
+                  <span className="severity high" style={{ fontSize: 12.5 }}>
                     {alertSummaryWords}
                   </span>
                 ) : (
-                  <span className="status-pill-good" style={{ fontSize: 13 }}>
+                  <span className="status-pill-good" style={{ fontSize: 12.5 }}>
                     {alertSummaryWords}
                   </span>
                 )}
-              </span>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Right Column: Reassurance & Privacy Note */}
-        <div>
-          <div className="green-summary-card">
-            <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.85, marginBottom: 10 }}>
-              How Baselium+ protects your family
-            </div>
-            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>
-              Simple updates without invading privacy
-            </div>
-            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, opacity: 0.9 }}>
-              Every day, {status.elder_name} shares how they are feeling. If anything unusual happens, their assigned caregiver reaches out right away.
-            </p>
-          </div>
-
-          <div className="card">
-            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text)", marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
-              <Lock size={18} color="var(--primary)" /> Respecting independence
-            </div>
-            <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-              You have read-only access. You'll only see high-priority alerts here, while detailed check-in history stays with {status.elder_name}'s caregivers to respect their personal independence and privacy.
-            </p>
+          <div className="family-privacy-strip">
             <div
               style={{
-                marginTop: 16,
-                paddingTop: 14,
-                borderTop: "1px solid var(--border)",
+                fontWeight: 700,
+                fontSize: 14.5,
+                color: "var(--text)",
                 display: "flex",
                 alignItems: "center",
-                gap: 8,
-                fontSize: 13,
-                color: "var(--primary-dark)",
-                fontWeight: 600,
+                gap: 7,
               }}
             >
-              <UserCheck size={16} />
-              <span>Care team monitoring active</span>
+              <Lock size={15} color="var(--primary)" aria-hidden="true" />
+              Respecting independence
             </div>
+            <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55 }}>
+              You have read-only access to high-priority alerts only. Detailed check-in history stays private with{" "}
+              {status.elder_name}'s assigned care team, who reach out right away if anything unusual happens.
+            </p>
           </div>
         </div>
       </div>
