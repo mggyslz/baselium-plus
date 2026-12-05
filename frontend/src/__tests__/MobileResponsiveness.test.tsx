@@ -200,6 +200,7 @@ describe("Mobile navigation, responsive tables, and accessible dialogs", () => {
     const passwordInput = screen.getByLabelText("Password");
     expect(emailInput).toHaveAttribute("autocomplete", "username");
     expect(passwordInput).toHaveAttribute("autocomplete", "current-password");
+    expect(screen.getAllByAltText("Caregiver gently holding a senior's hands").length).toBeGreaterThanOrEqual(1);
 
     await userEvent.click(screen.getByRole("button", { name: "Caregiver" }));
     expect(emailInput).toHaveValue("caregiver1@test.com");
@@ -220,9 +221,99 @@ describe("Mobile navigation, responsive tables, and accessible dialogs", () => {
 
     expect(screen.getByLabelText("Full name")).toHaveAttribute("autocomplete", "name");
     expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
-    expect(screen.queryByLabelText(/Relationship to senior/i)).not.toBeInTheDocument();
+    expect(screen.getAllByAltText("Caregiver gently holding a senior's hands").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByLabelText(/Relationship/i)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("radio", { name: /Caregiver/i }));
-    expect(screen.getByLabelText(/Relationship to senior/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Relationship/i)).toBeInTheDocument();
+  });
+
+  it("paginates Caregiver priority list and notifications across pages", async () => {
+    currentSession = caregiverSession;
+    vi.spyOn(api, "triage").mockResolvedValue(
+      Array.from({ length: 10 }, (_, idx) => ({
+        user_id: idx + 1,
+        full_name: `Senior ${idx + 1}`,
+        last_checkin: "2026-08-30T10:00:00Z",
+        open_anomaly_count: 0,
+      }))
+    );
+    vi.spyOn(api, "notifications").mockResolvedValue(
+      Array.from({ length: 12 }, (_, idx) => ({
+        NotificationID: idx + 1,
+        SentAt: "2026-08-30T10:00:00Z",
+        Message: `Alert update #${idx + 1}`,
+        IsRead: true,
+        AcknowledgedAt: "2026-08-30T11:00:00Z",
+      }))
+    );
+
+    render(
+      <MemoryRouter>
+        <CaregiverDashboard />
+      </MemoryRouter>
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Priority List/i }));
+    expect(await screen.findByText("Senior 1")).toBeInTheDocument();
+    expect(screen.queryByText("Senior 9")).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1–8 of 10 · Page 1 of 2/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByText("Senior 9")).toBeInTheDocument();
+    expect(screen.queryByText("Senior 1")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: /Notifications/i }));
+    expect(await screen.findByText("Alert update #1")).toBeInTheDocument();
+    expect(screen.queryByText("Alert update #11")).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1–10 of 12 · Page 1 of 2/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByText("Alert update #11")).toBeInTheDocument();
+  });
+
+  it("paginates Admin accounts and activity logs across pages", async () => {
+    currentSession = adminSession;
+    vi.spyOn(api, "adminAccounts").mockResolvedValue(
+      Array.from({ length: 10 }, (_, idx) => ({
+        account_id: idx + 100,
+        email: `member${idx + 1}@test.com`,
+        Role: "elder",
+        active: true,
+        full_name: `Account User ${idx + 1}`,
+      }))
+    );
+    vi.spyOn(api, "adminAuditLogs").mockResolvedValue(
+      Array.from({ length: 12 }, (_, idx) => ({
+        log_id: idx + 1,
+        created_at: "2026-08-30T10:00:00Z",
+        account_email: `actor${idx + 1}@test.com`,
+        action: "checkin_submitted",
+        target_type: "checkin",
+        target_id: idx + 1,
+      }))
+    );
+
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: /Accounts & Assign/i }));
+    expect(await screen.findByText("Account User 1")).toBeInTheDocument();
+    expect(screen.queryByText("Account User 9")).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1–8 of 10 · Page 1 of 2/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByText("Account User 9")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: /Activity History/i }));
+    expect(await screen.findByText("actor1@test.com")).toBeInTheDocument();
+    expect(screen.queryByText("actor11@test.com")).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1–10 of 12 · Page 1 of 2/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByText("actor11@test.com")).toBeInTheDocument();
   });
 });

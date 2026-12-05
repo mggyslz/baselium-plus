@@ -14,6 +14,8 @@ import { api } from "../../../shared/api/client";
 import { useAuth } from "../../auth/auth.context";
 import { useNavigate } from "react-router-dom";
 import type { PaginatedEldersResponse } from "../../../shared/types/models";
+import { PaginationBar } from "../../../shared/components/PaginationBar";
+import { paginateItems } from "../../../shared/utils/pagination";
 import {
   formatActivitySummary,
   formatActivityWord,
@@ -97,7 +99,7 @@ function HealthNotes({ userId, token, alerts }: { userId: number; token: string;
   const [anomalyId, setAnomalyId] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
-  const isMobile = useIsMobile(600);
+  const [notesPage, setNotesPage] = useState(1);
   const [isSaving, setIsSaving] = useState(false);
 
   async function loadNotes() {
@@ -127,6 +129,7 @@ function HealthNotes({ userId, token, alerts }: { userId: number; token: string;
       await api.createHealthNote(token, userId, note, anomalyId ? Number(anomalyId) : undefined);
       setDraft("");
       setAnomalyId("");
+      setNotesPage(1);
       await loadNotes();
     } catch (err: any) {
       setError(err.message || "Failed to save note.");
@@ -141,6 +144,8 @@ function HealthNotes({ userId, token, alerts }: { userId: number; token: string;
     const info = formatAnomalyDetails(found.anomaly_type);
     return `Related to: ${info.shortLabel} (${formatFriendlyDateTime(found.detected_at)})`;
   }
+
+  const paginatedNotes = paginateItems(notes, notesPage, 5);
 
   return (
     <div className="card health-notes-card">
@@ -194,7 +199,7 @@ function HealthNotes({ userId, token, alerts }: { userId: number; token: string;
           {notes.length === 0 ? (
             <div className="empty-state">No notes written yet. Share the first care update above.</div>
           ) : (
-            notes.map((note) => (
+            paginatedNotes.pageItems.map((note) => (
               <article className="health-note" key={note.note_id}>
                 <div className="spread">
                   <strong style={{ color: "var(--text)" }}>{note.caregiver_name}</strong>
@@ -212,6 +217,17 @@ function HealthNotes({ userId, token, alerts }: { userId: number; token: string;
             ))
           )}
         </div>
+      )}
+      {!isLoading && notes.length > 0 && (
+        <PaginationBar
+          page={paginatedNotes.page}
+          totalPages={paginatedNotes.totalPages}
+          totalItems={paginatedNotes.totalItems}
+          startItem={paginatedNotes.startItem}
+          endItem={paginatedNotes.endItem}
+          onPageChange={setNotesPage}
+          ariaLabel="Care team health notes pagination"
+        />
       )}
     </div>
   );
@@ -426,6 +442,7 @@ export function ElderDetail({
   const [elderProfile, setElderProfile] = useState<any>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [alertsPage, setAlertsPage] = useState(1);
   const isMobile = useIsMobile(600);
 
   async function load() {
@@ -527,6 +544,7 @@ export function ElderDetail({
       : null;
   const latestPoint = points.length > 0 ? points[0] : null;
   const openAlertsCount = alerts.filter((a) => !a.is_resolved).length;
+  const paginatedAlerts = paginateItems(alerts, alertsPage, 5);
 
   return (
     <div>
@@ -711,18 +729,29 @@ export function ElderDetail({
                 <div className="empty-state">Everything looks steady, with no unusual pattern changes right now.</div>
               )}
               {alerts.length > 0 && (
-                <div className="alert-card-grid">
-                  {alerts.map((a) => (
-                    <ActionableAlertCard
-                      key={a.anomaly_id}
-                      alert={a}
-                      onAck={ack}
-                      onReview={review}
-                      onLogIntervention={logIntervention}
-                      readOnly={readOnly}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="alert-card-grid">
+                    {paginatedAlerts.pageItems.map((a) => (
+                      <ActionableAlertCard
+                        key={a.anomaly_id}
+                        alert={a}
+                        onAck={ack}
+                        onReview={review}
+                        onLogIntervention={logIntervention}
+                        readOnly={readOnly}
+                      />
+                    ))}
+                  </div>
+                  <PaginationBar
+                    page={paginatedAlerts.page}
+                    totalPages={paginatedAlerts.totalPages}
+                    totalItems={paginatedAlerts.totalItems}
+                    startItem={paginatedAlerts.startItem}
+                    endItem={paginatedAlerts.endItem}
+                    onPageChange={setAlertsPage}
+                    ariaLabel="Alert history pagination"
+                  />
+                </>
               )}
             </div>
           ) : (
@@ -734,18 +763,29 @@ export function ElderDetail({
                   <div className="empty-state">Everything looks steady, with no unusual pattern changes right now.</div>
                 )}
                 {alerts.length > 0 && (
-                  <div className="alert-card-grid">
-                    {alerts.map((a) => (
-                      <ActionableAlertCard
-                        key={a.anomaly_id}
-                        alert={a}
-                        onAck={ack}
-                        onReview={review}
-                        onLogIntervention={logIntervention}
-                        readOnly={readOnly}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    <div className="alert-card-grid">
+                      {paginatedAlerts.pageItems.map((a) => (
+                        <ActionableAlertCard
+                          key={a.anomaly_id}
+                          alert={a}
+                          onAck={ack}
+                          onReview={review}
+                          onLogIntervention={logIntervention}
+                          readOnly={readOnly}
+                        />
+                      ))}
+                    </div>
+                    <PaginationBar
+                      page={paginatedAlerts.page}
+                      totalPages={paginatedAlerts.totalPages}
+                      totalItems={paginatedAlerts.totalItems}
+                      startItem={paginatedAlerts.startItem}
+                      endItem={paginatedAlerts.endItem}
+                      onPageChange={setAlertsPage}
+                      ariaLabel="Alert history pagination"
+                    />
+                  </>
                 )}
               </div>
 
@@ -910,29 +950,16 @@ export function ElderProfileCardsView({
             })}
           </div>
 
-          <div className="pagination-bar">
-            <span className="pagination-info">
-              Page {data.page} of {data.total_pages || 1}
-            </span>
-            <div className="pagination-controls">
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={page <= 1 || isLoading}
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-              >
-                ← Previous
-              </button>
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={page >= data.total_pages || isLoading}
-                onClick={() => setPage((prev) => prev + 1)}
-              >
-                Next →
-              </button>
-            </div>
-          </div>
+          <PaginationBar
+            page={data.page}
+            totalPages={data.total_pages || 1}
+            totalItems={data.total}
+            startItem={data.total === 0 ? 0 : (data.page - 1) * limit + 1}
+            endItem={Math.min(data.page * limit, data.total)}
+            isLoading={isLoading}
+            onPageChange={setPage}
+            ariaLabel="Senior directory pagination"
+          />
         </>
       )}
     </div>
@@ -955,6 +982,7 @@ export function AccessManagement({ token }: { token: string }) {
   const [assigning, setAssigning] = useState(false);
   const [granting, setGranting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [membersPage, setMembersPage] = useState(1);
 
   async function loadData() {
     try {
@@ -1026,6 +1054,8 @@ export function AccessManagement({ token }: { token: string }) {
       setError(err.message);
     }
   }
+
+  const paginatedMembers = paginateItems(members, membersPage, 6);
 
   return (
     <div>
@@ -1131,44 +1161,55 @@ export function AccessManagement({ token }: { token: string }) {
             You haven't granted family access yet. Family members can be added with the form above.
           </div>
         ) : (
-          <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Family members with access">
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Relationship</th>
-                  <th>Email</th>
-                  <th>Status</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={m.id}>
-                    <td data-label="Name">
-                      <strong>{m.full_name}</strong>
-                    </td>
-                    <td data-label="Relationship" className="muted">{m.relationship || "Family"}</td>
-                    <td data-label="Email" className="muted">{m.email}</td>
-                    <td data-label="Status">
-                      {m.is_active ? (
-                        <span className="status-pill-good">Active</span>
-                      ) : (
-                        <span className="muted">Removed</span>
-                      )}
-                    </td>
-                    <td className="table-actions-cell" style={{ textAlign: "right" }}>
-                      {m.is_active && (
-                        <button className="secondary" onClick={() => revoke(m.id)}>
-                          Revoke
-                        </button>
-                      )}
-                    </td>
+          <>
+            <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Family members with access">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Relationship</th>
+                    <th>Email</th>
+                    <th>Status</th>
+                    <th></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {paginatedMembers.pageItems.map((m) => (
+                    <tr key={m.id}>
+                      <td data-label="Name">
+                        <strong>{m.full_name}</strong>
+                      </td>
+                      <td data-label="Relationship" className="muted">{m.relationship || "Family"}</td>
+                      <td data-label="Email" className="muted">{m.email}</td>
+                      <td data-label="Status">
+                        {m.is_active ? (
+                          <span className="status-pill-good">Active</span>
+                        ) : (
+                          <span className="muted">Removed</span>
+                        )}
+                      </td>
+                      <td className="table-actions-cell" style={{ textAlign: "right" }}>
+                        {m.is_active && (
+                          <button className="secondary" onClick={() => revoke(m.id)}>
+                            Revoke
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              page={paginatedMembers.page}
+              totalPages={paginatedMembers.totalPages}
+              totalItems={paginatedMembers.totalItems}
+              startItem={paginatedMembers.startItem}
+              endItem={paginatedMembers.endItem}
+              onPageChange={setMembersPage}
+              ariaLabel="Family members pagination"
+            />
+          </>
         )}
       </div>
 
@@ -1185,8 +1226,10 @@ export default function CaregiverDashboard() {
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [triage, setTriage] = useState<any[]>([]);
   const [triageQuery, setTriageQuery] = useState("");
+  const [triagePage, setTriagePage] = useState(1);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notifFilter, setNotifFilter] = useState<"all" | "pending" | "ack">("all");
+  const [notifPage, setNotifPage] = useState(1);
   const [selectedUser, setSelectedUser] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [isLoadingTriage, setIsLoadingTriage] = useState(true);
@@ -1286,6 +1329,9 @@ export default function CaregiverDashboard() {
     if (notifFilter === "ack") return Boolean(n.AcknowledgedAt);
     return true;
   });
+
+  const paginatedTriage = paginateItems(filteredTriage, triagePage, 8);
+  const paginatedNotifications = paginateItems(filteredNotifications, notifPage, 10);
 
   function handleLogout() {
     logout();
@@ -1451,6 +1497,7 @@ export default function CaregiverDashboard() {
 
           {selectedUser ? (
             <ElderDetail
+              key={selectedUser}
               userId={selectedUser}
               token={session.token}
               onBack={() => {
@@ -1629,7 +1676,10 @@ export default function CaregiverDashboard() {
                               <input
                                 className="input-with-prefix"
                                 value={triageQuery}
-                                onChange={(e) => setTriageQuery(e.target.value)}
+                                onChange={(e) => {
+                                  setTriageQuery(e.target.value);
+                                  setTriagePage(1);
+                                }}
                                 placeholder="Filter by senior name..."
                                 aria-label="Filter assigned seniors"
                                 style={{ padding: "8px 12px 8px 36px", fontSize: 13.5 }}
@@ -1647,56 +1697,67 @@ export default function CaregiverDashboard() {
                       ) : filteredTriage.length === 0 ? (
                         <div className="empty-state">No assigned seniors match that filter.</div>
                       ) : (
-                        <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Assigned seniors priority list">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>Senior</th>
-                                <th>Last check-in</th>
-                                <th>Open alerts</th>
-                                <th>Priority</th>
-                                <th></th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {filteredTriage.map((t) => (
-                                <tr key={t.user_id}>
-                                  <td data-label="Senior">
-                                    <strong>{t.full_name}</strong>
-                                  </td>
-                                  <td data-label="Last check-in" className="muted">
-                                    {formatFriendlyDateTime(t.last_checkin, "No check-ins yet")}
-                                  </td>
-                                  <td data-label="Open alerts">
-                                    {t.open_anomaly_count > 0 ? (
-                                      <span style={{ color: "var(--high)", fontWeight: 700 }}>
-                                        {formatCountInWords(t.open_anomaly_count, "alert")}
-                                      </span>
-                                    ) : (
-                                      <span style={{ color: "var(--ok)", fontWeight: 600 }}>All clear</span>
-                                    )}
-                                  </td>
-                                  <td data-label="Priority">
-                                    {t.highest_open_severity ? (
-                                      <SeverityBadge severity={t.highest_open_severity} />
-                                    ) : (
-                                      <span className="status-pill-good">Doing Well</span>
-                                    )}
-                                  </td>
-                                  <td className="table-actions-cell" style={{ textAlign: "right" }}>
-                                    <button
-                                      type="button"
-                                      className="secondary btn-compact"
-                                      onClick={() => setSelectedUser(t.user_id)}
-                                    >
-                                      View Details
-                                    </button>
-                                  </td>
+                        <>
+                          <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Assigned seniors priority list">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Senior</th>
+                                  <th>Last check-in</th>
+                                  <th>Open alerts</th>
+                                  <th>Priority</th>
+                                  <th></th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                              </thead>
+                              <tbody>
+                                {paginatedTriage.pageItems.map((t) => (
+                                  <tr key={t.user_id}>
+                                    <td data-label="Senior">
+                                      <strong>{t.full_name}</strong>
+                                    </td>
+                                    <td data-label="Last check-in" className="muted">
+                                      {formatFriendlyDateTime(t.last_checkin, "No check-ins yet")}
+                                    </td>
+                                    <td data-label="Open alerts">
+                                      {t.open_anomaly_count > 0 ? (
+                                        <span style={{ color: "var(--high)", fontWeight: 700 }}>
+                                          {formatCountInWords(t.open_anomaly_count, "alert")}
+                                        </span>
+                                      ) : (
+                                        <span style={{ color: "var(--ok)", fontWeight: 600 }}>All clear</span>
+                                      )}
+                                    </td>
+                                    <td data-label="Priority">
+                                      {t.highest_open_severity ? (
+                                        <SeverityBadge severity={t.highest_open_severity} />
+                                      ) : (
+                                        <span className="status-pill-good">Doing Well</span>
+                                      )}
+                                    </td>
+                                    <td className="table-actions-cell" style={{ textAlign: "right" }}>
+                                      <button
+                                        type="button"
+                                        className="secondary btn-compact"
+                                        onClick={() => setSelectedUser(t.user_id)}
+                                      >
+                                        View Details
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <PaginationBar
+                            page={paginatedTriage.page}
+                            totalPages={paginatedTriage.totalPages}
+                            totalItems={paginatedTriage.totalItems}
+                            startItem={paginatedTriage.startItem}
+                            endItem={paginatedTriage.endItem}
+                            onPageChange={setTriagePage}
+                            ariaLabel="Assigned seniors priority list pagination"
+                          />
+                        </>
                       )}
                     </div>
                   )}
@@ -1724,7 +1785,10 @@ export default function CaregiverDashboard() {
                           key={val}
                           type="button"
                           className={`filter-pill ${notifFilter === val ? "active" : ""}`}
-                          onClick={() => setNotifFilter(val)}
+                          onClick={() => {
+                            setNotifFilter(val);
+                            setNotifPage(1);
+                          }}
                         >
                           {label}
                         </button>
@@ -1740,36 +1804,47 @@ export default function CaregiverDashboard() {
                         : "No notifications match this filter."}
                     </div>
                   ) : (
-                    <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Recent notifications">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>When</th>
-                            <th>Update</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredNotifications.map((n) => (
-                            <tr key={n.NotificationID}>
-                              <td data-label="When" className="muted" style={{ whiteSpace: "nowrap" }}>
-                                {formatFriendlyDateTime(n.SentAt)}
-                              </td>
-                              <td data-label="Update" className="table-cell-stacked">{n.Message}</td>
-                              <td data-label="Status">
-                                {n.AcknowledgedAt ? (
-                                  <span className="status-pill-good">Acknowledged</span>
-                                ) : (
-                                  <span className="severity high" style={{ fontSize: 12 }}>
-                                    Needs review
-                                  </span>
-                                )}
-                              </td>
+                    <>
+                      <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Recent notifications">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>When</th>
+                              <th>Update</th>
+                              <th>Status</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {paginatedNotifications.pageItems.map((n) => (
+                              <tr key={n.NotificationID}>
+                                <td data-label="When" className="muted" style={{ whiteSpace: "nowrap" }}>
+                                  {formatFriendlyDateTime(n.SentAt)}
+                                </td>
+                                <td data-label="Update" className="table-cell-stacked">{n.Message}</td>
+                                <td data-label="Status">
+                                  {n.AcknowledgedAt ? (
+                                    <span className="status-pill-good">Acknowledged</span>
+                                  ) : (
+                                    <span className="severity high" style={{ fontSize: 12 }}>
+                                      Needs review
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <PaginationBar
+                        page={paginatedNotifications.page}
+                        totalPages={paginatedNotifications.totalPages}
+                        totalItems={paginatedNotifications.totalItems}
+                        startItem={paginatedNotifications.startItem}
+                        endItem={paginatedNotifications.endItem}
+                        onPageChange={setNotifPage}
+                        ariaLabel="Notifications pagination"
+                      />
+                    </>
                   )}
                 </div>
               )}

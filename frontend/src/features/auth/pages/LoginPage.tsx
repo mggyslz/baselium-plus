@@ -82,7 +82,7 @@ export default function Login() {
       panelSubtitle="One shared workspace for daily check-ins, caregiver triage, and family peace of mind."
       features={LOGIN_FEATURES}
     >
-      <form className="stack" onSubmit={handleSubmit} style={{ gap: 16 }}>
+      <form className="stack" onSubmit={handleSubmit} style={{ gap: 13 }}>
         <div>
           <label htmlFor="login-email">Email address</label>
           <div className="input-icon-wrapper">

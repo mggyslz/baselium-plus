@@ -80,7 +80,7 @@ export default function Signup() {
       panelSubtitle="Choose the role that fits you best to set up your Baselium+ workspace."
       features={SIGNUP_FEATURES}
     >
-      <form className="stack" onSubmit={handleSubmit} style={{ gap: 14 }}>
+      <form className="stack" onSubmit={handleSubmit} style={{ gap: 12 }}>
         <div>
           <label id="role-select-label">Account role</label>
           <div className="role-card-grid" role="radiogroup" aria-labelledby="role-select-label">
@@ -118,104 +118,108 @@ export default function Signup() {
           </div>
         </div>
 
-        <div>
-          <label htmlFor="signup-name">Full name</label>
-          <div className="input-icon-wrapper">
-            <span className="input-icon-prefix" aria-hidden="true">
-              <User size={16} />
-            </span>
-            <input
-              id="signup-name"
-              name="full_name"
-              type="text"
-              autoComplete="name"
-              enterKeyHint="next"
-              className="input-with-prefix"
-              placeholder="Jane Doe"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="signup-email">Email address</label>
-          <div className="input-icon-wrapper">
-            <span className="input-icon-prefix" aria-hidden="true">
-              <Mail size={16} />
-            </span>
-            <input
-              id="signup-email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              spellCheck={false}
-              enterKeyHint="next"
-              className="input-with-prefix"
-              placeholder="name@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="signup-password">Password</label>
-          <div className="input-icon-wrapper">
-            <span className="input-icon-prefix" aria-hidden="true">
-              <Lock size={16} />
-            </span>
-            <input
-              id="signup-password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
-              enterKeyHint={role === "caregiver" ? "next" : "done"}
-              className="input-with-prefix"
-              placeholder="Create a password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              style={{ paddingRight: 52 }}
-            />
-            <button
-              type="button"
-              className="btn-eye-toggle"
-              onClick={() => setShowPassword(!showPassword)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              aria-pressed={showPassword}
-            >
-              {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
-            </button>
-          </div>
-          <span className={`auth-field-hint ${passwordLongEnough ? "valid" : ""}`}>
-            <Check size={13} aria-hidden="true" />
-            <span>At least 8 characters</span>
-          </span>
-        </div>
-
-        {role === "caregiver" && (
+        <div className="auth-field-row">
           <div>
-            <label htmlFor="signup-rel">Relationship to senior (optional)</label>
+            <label htmlFor="signup-name">Full name</label>
             <div className="input-icon-wrapper">
               <span className="input-icon-prefix" aria-hidden="true">
-                <Users size={16} />
+                <User size={16} />
               </span>
               <input
-                id="signup-rel"
-                name="relationship"
-                enterKeyHint="done"
+                id="signup-name"
+                name="full_name"
+                type="text"
+                autoComplete="name"
+                enterKeyHint="next"
                 className="input-with-prefix"
-                value={relationship}
-                onChange={(e) => setRelationship(e.target.value)}
-                placeholder="e.g. daughter, primary nurse, care coordinator"
+                placeholder="Jane Doe"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                required
               />
             </div>
           </div>
-        )}
+
+          <div>
+            <label htmlFor="signup-email">Email address</label>
+            <div className="input-icon-wrapper">
+              <span className="input-icon-prefix" aria-hidden="true">
+                <Mail size={16} />
+              </span>
+              <input
+                id="signup-email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                spellCheck={false}
+                enterKeyHint="next"
+                className="input-with-prefix"
+                placeholder="name@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className={role === "caregiver" ? "auth-field-row" : undefined}>
+          <div>
+            <label htmlFor="signup-password">Password</label>
+            <div className="input-icon-wrapper">
+              <span className="input-icon-prefix" aria-hidden="true">
+                <Lock size={16} />
+              </span>
+              <input
+                id="signup-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                enterKeyHint={role === "caregiver" ? "next" : "done"}
+                className="input-with-prefix"
+                placeholder="Create a password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                minLength={8}
+                style={{ paddingRight: 52 }}
+              />
+              <button
+                type="button"
+                className="btn-eye-toggle"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+              </button>
+            </div>
+            <span className={`auth-field-hint ${passwordLongEnough ? "valid" : ""}`}>
+              <Check size={13} aria-hidden="true" />
+              <span>At least 8 characters</span>
+            </span>
+          </div>
+
+          {role === "caregiver" && (
+            <div>
+              <label htmlFor="signup-rel">Relationship (optional)</label>
+              <div className="input-icon-wrapper">
+                <span className="input-icon-prefix" aria-hidden="true">
+                  <Users size={16} />
+                </span>
+                <input
+                  id="signup-rel"
+                  name="relationship"
+                  enterKeyHint="done"
+                  className="input-with-prefix"
+                  value={relationship}
+                  onChange={(e) => setRelationship(e.target.value)}
+                  placeholder="e.g. daughter, nurse"
+                />
+              </div>
+            </div>
+          )}
+        </div>
 
         {error && (
           <div className="auth-error-alert" role="alert">

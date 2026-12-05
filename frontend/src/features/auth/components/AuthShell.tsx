@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
 import { HeartPulse, ShieldCheck } from "lucide-react";
+import careFacilityPhoto from "../../../assets/elderly-care-facilities.jpeg";
 
 interface AuthFeature {
   icon: LucideIcon;
@@ -44,6 +45,19 @@ export function AuthShell({
             <h2>{panelTitle}</h2>
             <p>{panelSubtitle}</p>
 
+            <div className="auth-photo-frame">
+              <img
+                src={careFacilityPhoto}
+                alt="Caregiver gently holding a senior's hands"
+                decoding="async"
+                fetchPriority="high"
+              />
+              <div className="auth-photo-scrim" aria-hidden="true" />
+              <div className="auth-photo-caption">
+                Warm daily check-ins, shared with care teams and family
+              </div>
+            </div>
+
             <div className="auth-feature-list">
               {features.map((feat) => {
                 const Icon = feat.icon;
@@ -75,6 +89,16 @@ export function AuthShell({
             </span>
             <strong style={{ fontSize: 18, color: "var(--text)", letterSpacing: "-0.02em" }}>Baselium+</strong>
             <span className="topbar-brand-badge">Care Portal</span>
+          </div>
+
+          <div className="auth-mobile-banner">
+            <img
+              src={careFacilityPhoto}
+              alt="Caregiver gently holding a senior's hands"
+              decoding="async"
+              fetchPriority="high"
+            />
+            <div className="auth-mobile-banner-scrim" aria-hidden="true" />
           </div>
 
           <nav className="auth-mode-tabs" aria-label="Account access mode">

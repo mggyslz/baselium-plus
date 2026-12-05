@@ -14,6 +14,8 @@ import { useAuth } from "../../auth/auth.context";
 import { useNavigate } from "react-router-dom";
 import { ElderDetail, ElderProfileCardsView } from "../../elder-profiles/components/ElderProfileViews";
 import type { AdminAccount, AdminAuditLog, AdminElder, AdminOverview } from "../../../shared/types/models";
+import { PaginationBar } from "../../../shared/components/PaginationBar";
+import { paginateItems } from "../../../shared/utils/pagination";
 import {
   formatActivitySummary,
   formatAuditActionWords,
@@ -74,10 +76,14 @@ export default function AdminDashboard() {
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [elders, setElders] = useState<AdminElder[]>([]);
   const [auditQuery, setAuditQuery] = useState("");
+  const [auditPage, setAuditPage] = useState(1);
   const [elderQuery, setElderQuery] = useState("");
+  const [eldersPage, setEldersPage] = useState(1);
   const [accountQuery, setAccountQuery] = useState("");
+  const [accountsPage, setAccountsPage] = useState(1);
   const [roleFilter, setRoleFilter] = useState<"all" | "elder" | "caregiver" | "family" | "admin">("all");
   const [caregiverQuery, setCaregiverQuery] = useState("");
+  const [caregiversPage, setCaregiversPage] = useState(1);
   const [caregiverFilter, setCaregiverFilter] = useState<"all" | "active" | "alerts" | "unassigned">("all");
   const [elderViewMode, setElderViewMode] = useState<"table" | "cards">("table");
   const [form, setForm] = useState<{ elder_user_id: number | ""; caregiver_id: number | "" }>({
@@ -437,6 +443,11 @@ export default function AdminDashboard() {
     });
   }, [caregiverProfiles, caregiverQuery, caregiverFilter]);
 
+  const paginatedCaregivers = paginateItems(filteredCaregivers, caregiversPage, 6);
+  const paginatedAccounts = paginateItems(filteredAccounts, accountsPage, 8);
+  const paginatedElders = paginateItems(filteredElders, eldersPage, 8);
+  const paginatedAuditLogs = paginateItems(filteredAuditLogs, auditPage, 10);
+
   function handleLogout() {
     logout();
     navigate("/login");
@@ -634,6 +645,7 @@ export default function AdminDashboard() {
 
           {selectedProfile ? (
             <ElderDetail
+              key={selectedProfile}
               userId={selectedProfile}
               token={session.token}
               readOnly
@@ -1118,7 +1130,10 @@ export default function AdminDashboard() {
                           <input
                             className="input-with-prefix"
                             value={caregiverQuery}
-                            onChange={(e) => setCaregiverQuery(e.target.value)}
+                            onChange={(e) => {
+                              setCaregiverQuery(e.target.value);
+                              setCaregiversPage(1);
+                            }}
                             placeholder="Search by caregiver name, email, or senior handled..."
                             aria-label="Search caregivers or assigned seniors"
                           />
@@ -1139,7 +1154,10 @@ export default function AdminDashboard() {
                               key={val}
                               type="button"
                               className={`filter-pill ${caregiverFilter === val ? "active" : ""}`}
-                              onClick={() => setCaregiverFilter(val)}
+                              onClick={() => {
+                                setCaregiverFilter(val);
+                                setCaregiversPage(1);
+                              }}
                             >
                               {label}
                             </button>
@@ -1159,8 +1177,9 @@ export default function AdminDashboard() {
                       <div className="empty-state">No caregivers match that search or filter.</div>
                     </div>
                   ) : (
-                    <div className="caregiver-insights-grid">
-                      {filteredCaregivers.map((cg) => {
+                    <>
+                      <div className="caregiver-insights-grid">
+                        {paginatedCaregivers.pageItems.map((cg) => {
                         const initials = cg.name
                           .split(" ")
                           .map((part) => part[0])
@@ -1307,7 +1326,17 @@ export default function AdminDashboard() {
                         );
                       })}
                     </div>
-                  )}
+                    <PaginationBar
+                      page={paginatedCaregivers.page}
+                      totalPages={paginatedCaregivers.totalPages}
+                      totalItems={paginatedCaregivers.totalItems}
+                      startItem={paginatedCaregivers.startItem}
+                      endItem={paginatedCaregivers.endItem}
+                      onPageChange={setCaregiversPage}
+                      ariaLabel="Caregivers pagination"
+                    />
+                  </>
+                )}
                 </>
               )}
 
@@ -1396,7 +1425,10 @@ export default function AdminDashboard() {
                             key={val}
                             type="button"
                             className={`filter-pill ${roleFilter === val ? "active" : ""}`}
-                            onClick={() => setRoleFilter(val)}
+                            onClick={() => {
+                              setRoleFilter(val);
+                              setAccountsPage(1);
+                            }}
                           >
                             {label}
                           </button>
@@ -1412,7 +1444,10 @@ export default function AdminDashboard() {
                         <input
                           className="input-with-prefix"
                           value={accountQuery}
-                          onChange={(e) => setAccountQuery(e.target.value)}
+                          onChange={(e) => {
+                            setAccountQuery(e.target.value);
+                            setAccountsPage(1);
+                          }}
                           placeholder="Search accounts by name or email..."
                           aria-label="Search accounts by name or email"
                         />
@@ -1430,7 +1465,7 @@ export default function AdminDashboard() {
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredAccounts.map((a) => {
+                          {paginatedAccounts.pageItems.map((a) => {
                             const accountEmail = a.email || (a as any).Email || "No email";
                             return (
                               <tr key={a.account_id}>
@@ -1484,6 +1519,15 @@ export default function AdminDashboard() {
                         </tbody>
                       </table>
                     </div>
+                    <PaginationBar
+                      page={paginatedAccounts.page}
+                      totalPages={paginatedAccounts.totalPages}
+                      totalItems={paginatedAccounts.totalItems}
+                      startItem={paginatedAccounts.startItem}
+                      endItem={paginatedAccounts.endItem}
+                      onPageChange={setAccountsPage}
+                      ariaLabel="Platform accounts pagination"
+                    />
                     {filteredAccounts.length === 0 && (
                       <div className="empty-state" style={{ marginTop: 12 }}>
                         No accounts match that search or role filter.
@@ -1592,7 +1636,10 @@ export default function AdminDashboard() {
                             id="elder-search"
                             className="input-with-prefix"
                             value={elderQuery}
-                            onChange={(e) => setElderQuery(e.target.value)}
+                            onChange={(e) => {
+                              setElderQuery(e.target.value);
+                              setEldersPage(1);
+                            }}
                             placeholder="Search by senior name or caregiver..."
                           />
                         </div>
@@ -1611,7 +1658,7 @@ export default function AdminDashboard() {
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredElders.map((elder) => (
+                            {paginatedElders.pageItems.map((elder) => (
                               <tr key={elder.user_id}>
                                 <td data-label="Senior">
                                   <strong>{elder.full_name}</strong>
@@ -1678,6 +1725,15 @@ export default function AdminDashboard() {
                           </tbody>
                         </table>
                       </div>
+                      <PaginationBar
+                        page={paginatedElders.page}
+                        totalPages={paginatedElders.totalPages}
+                        totalItems={paginatedElders.totalItems}
+                        startItem={paginatedElders.startItem}
+                        endItem={paginatedElders.endItem}
+                        onPageChange={setEldersPage}
+                        ariaLabel="Senior activity monitoring pagination"
+                      />
                       {filteredElders.length === 0 && (
                         <div className="empty-state">No seniors match that search query.</div>
                       )}
@@ -1707,7 +1763,10 @@ export default function AdminDashboard() {
                         id="audit-search"
                         className="input-with-prefix"
                         value={auditQuery}
-                        onChange={(e) => setAuditQuery(e.target.value)}
+                        onChange={(e) => {
+                          setAuditQuery(e.target.value);
+                          setAuditPage(1);
+                        }}
                         placeholder="Search by email or activity (e.g. acknowledged, care note)..."
                       />
                     </div>
@@ -1726,7 +1785,7 @@ export default function AdminDashboard() {
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredAuditLogs.map((log) => (
+                        {paginatedAuditLogs.pageItems.map((log) => (
                           <tr key={log.log_id}>
                             <td data-label="When" className="muted" style={{ whiteSpace: "nowrap" }}>
                               <time dateTime={log.created_at}>{formatFriendlyDateTime(log.created_at)}</time>
@@ -1743,6 +1802,15 @@ export default function AdminDashboard() {
                       </tbody>
                     </table>
                   </div>
+                  <PaginationBar
+                    page={paginatedAuditLogs.page}
+                    totalPages={paginatedAuditLogs.totalPages}
+                    totalItems={paginatedAuditLogs.totalItems}
+                    startItem={paginatedAuditLogs.startItem}
+                    endItem={paginatedAuditLogs.endItem}
+                    onPageChange={setAuditPage}
+                    ariaLabel="Activity history pagination"
+                  />
                   {filteredAuditLogs.length === 0 && (
                     <div className="empty-state">No activity entries match that search.</div>
                   )}
