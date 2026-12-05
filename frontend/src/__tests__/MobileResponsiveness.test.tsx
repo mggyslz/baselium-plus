@@ -316,4 +316,37 @@ describe("Mobile navigation, responsive tables, and accessible dialogs", () => {
     await userEvent.click(screen.getByRole("button", { name: /Next/i }));
     expect(await screen.findByText("actor11@test.com")).toBeInTheDocument();
   });
+
+  it("renders clean headers without live-status chips or subtitles and provides topbar search in Caregiver and Admin", async () => {
+    currentSession = caregiverSession;
+    const { unmount } = render(
+      <MemoryRouter>
+        <CaregiverDashboard />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/Live updates active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Seniors who need attention appear at the top/i)).not.toBeInTheDocument();
+    const caregiverSearch = screen.getByRole("searchbox", { name: "Search seniors and alerts" });
+    await userEvent.type(caregiverSearch, "Ana");
+    expect(await screen.findByRole("listbox", { name: "Matching seniors" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: /Notifications/i }));
+    expect(screen.getByRole("heading", { level: 1, name: "Notifications & Alerts" })).toBeInTheDocument();
+    expect(screen.queryByText(/Recent check-in alerts and care updates/i)).not.toBeInTheDocument();
+    unmount();
+
+    currentSession = adminSession;
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/active accounts/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/At-a-glance summary of people/i)).not.toBeInTheDocument();
+    const adminSearch = screen.getByRole("searchbox", { name: "Search seniors, caregivers, and accounts" });
+    await userEvent.type(adminSearch, "Ana");
+    expect(await screen.findByRole("listbox", { name: "Search results" })).toBeInTheDocument();
+  });
 });

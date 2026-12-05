@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LineChart,
   Line,
@@ -54,6 +54,7 @@ import {
   CalendarHeart,
   Search,
   Users,
+  ArrowRight,
 } from "lucide-react";
 
 function useIsMobile(maxWidth = 600) {
@@ -78,7 +79,7 @@ function SeverityBadge({ severity }: { severity: string }) {
   const s = severity?.toLowerCase() || "low";
   return (
     <span className={`severity ${s}`}>
-      <AlertTriangle size={12} style={{ marginRight: 2, verticalAlign: "middle" }} />
+      <span className="severity-dot" aria-hidden="true" />
       {formatSeverityLabel(s)}
     </span>
   );
@@ -803,11 +804,13 @@ export function ElderProfileCardsView({
   onSelectElder,
   onAssignElder,
   allowAssignment = true,
+  searchQuery = "",
 }: {
   token: string;
   onSelectElder: (userId: number) => void;
   onAssignElder?: () => void;
   allowAssignment?: boolean;
+  searchQuery?: string;
 }) {
   const [data, setData] = useState<PaginatedEldersResponse | null>(null);
   const [page, setPage] = useState(1);
@@ -816,11 +819,14 @@ export function ElderProfileCardsView({
   const [error, setError] = useState("");
   const [assigningId, setAssigningId] = useState<number | null>(null);
 
-  async function loadElders(p: number) {
+  const trimmedSearch = searchQuery.trim().toLowerCase();
+  const isSearching = trimmedSearch.length > 0;
+
+  async function loadElders(p: number, l = limit) {
     try {
       setIsLoading(true);
       setError("");
-      const res = await api.paginatedElders(token, p, limit);
+      const res = await api.paginatedElders(token, p, l);
       setData(res);
     } catch (err: any) {
       setError(err.message || "Failed to load senior profiles.");
@@ -830,14 +836,22 @@ export function ElderProfileCardsView({
   }
 
   useEffect(() => {
-    loadElders(page);
-  }, [token, page]);
+    setPage(1);
+  }, [trimmedSearch]);
+
+  useEffect(() => {
+    if (isSearching) {
+      loadElders(1, 100);
+    } else {
+      loadElders(page, limit);
+    }
+  }, [token, page, isSearching]);
 
   async function handleAssign(elderId: number) {
     try {
       setAssigningId(elderId);
       await api.assignElder(token, elderId);
-      await loadElders(page);
+      await loadElders(isSearching ? 1 : page, isSearching ? 100 : limit);
       if (onAssignElder) onAssignElder();
     } catch (err: any) {
       setError(err.message || "Failed to assign senior.");
@@ -845,6 +859,27 @@ export function ElderProfileCardsView({
       setAssigningId(null);
     }
   }
+
+  const allLoadedElders = data?.elders || [];
+  const filteredElders = isSearching
+    ? allLoadedElders.filter((elder) =>
+        [elder.full_name, elder.highest_open_severity || ""]
+          .join(" ")
+          .toLowerCase()
+          .includes(trimmedSearch)
+      )
+    : allLoadedElders;
+  const clientPaginated = isSearching ? paginateItems(filteredElders, page, limit) : null;
+  const displayedElders = clientPaginated ? clientPaginated.pageItems : allLoadedElders;
+  const totalItems = clientPaginated ? clientPaginated.totalItems : data?.total ?? 0;
+  const totalPages = clientPaginated ? clientPaginated.totalPages : data?.total_pages || 1;
+  const currentPage = clientPaginated ? clientPaginated.page : data?.page ?? 1;
+  const startItem = clientPaginated
+    ? clientPaginated.startItem
+    : totalItems === 0
+    ? 0
+    : (currentPage - 1) * limit + 1;
+  const endItem = clientPaginated ? clientPaginated.endItem : Math.min(currentPage * limit, totalItems);
 
   return (
     <div className="card">
@@ -857,7 +892,7 @@ export function ElderProfileCardsView({
         </div>
         {data && (
           <span className="role-badge" style={{ fontSize: 13 }}>
-            {formatCountInWords(data.total, "senior")}
+            {formatCountInWords(totalItems, "senior")}
           </span>
         )}
       </div>
@@ -866,12 +901,14 @@ export function ElderProfileCardsView({
 
       {isLoading ? (
         <LoadingSpinner label="Loading senior profiles…" />
-      ) : !data || data.elders.length === 0 ? (
-        <div className="empty-state">No seniors registered in the system yet.</div>
+      ) : !data || displayedElders.length === 0 ? (
+        <div className="empty-state">
+          {isSearching ? "No seniors match your search." : "No seniors registered in the system yet."}
+        </div>
       ) : (
         <>
           <div className="elder-cards-grid">
-            {data.elders.map((elder) => {
+            {displayedElders.map((elder) => {
               const initials =
                 elder.full_name
                   .split(" ")
@@ -880,64 +917,102 @@ export function ElderProfileCardsView({
                   .substring(0, 2)
                   .toUpperCase() || "S";
 
-              const sev = elder.highest_open_severity?.toLowerCase();
-              const ringClass = sev === "high" ? "urgent" : sev === "medium" || sev === "low" ? "attention" : "";
-
               return (
-                <div className="elder-profile-card" key={elder.user_id}>
-                  <div>
-                    <div className="elder-card-header-row">
-                      <div className={`avatar-ring compact ${ringClass}`} aria-hidden="true">
-                        <div className="elder-avatar">{initials}</div>
-                      </div>
-                      <div className="elder-card-meta">
-                        <div className="spread" style={{ width: "100%", gap: 8 }}>
-                          <h3 className="elder-card-name" title={elder.full_name}>
-                            {elder.full_name}
-                          </h3>
-                          {elder.highest_open_severity ? (
-                            <SeverityBadge severity={elder.highest_open_severity} />
-                          ) : (
-                            <span className="status-pill-good">Doing Well</span>
-                          )}
-                        </div>
-                        <span className="elder-card-subtitle">
-                          {elder.is_assigned
-                            ? "Assigned to your care"
-                            : allowAssignment
-                            ? "Available to assign"
-                            : "Enrolled senior"}
-                        </span>
-                      </div>
+                <article className="elder-profile-card" key={elder.user_id}>
+                  <div className="elder-profile-top">
+                    <div className="elder-profile-avatar" aria-hidden="true">
+                      {initials}
                     </div>
-
-                    <div className="elder-card-body" style={{ marginTop: 14 }}>
-                      <div className="elder-card-row">
-                        <span className="muted">Last Check-in</span>
-                        <strong>{formatFriendlyDateTime(elder.last_checkin, "No check-ins yet")}</strong>
-                      </div>
-                      <div className="elder-card-row">
-                        <span className="muted">Open Alerts</span>
-                        {elder.open_anomaly_count > 0 ? (
-                          <strong style={{ color: "var(--high)" }}>
-                            {formatCountInWords(elder.open_anomaly_count, "alert")}
-                          </strong>
+                    <div className="elder-profile-identity">
+                      <h3 className="elder-card-name" title={elder.full_name}>
+                        {elder.full_name}
+                      </h3>
+                      <div className="elder-profile-badge-row">
+                        {elder.highest_open_severity ? (
+                          <SeverityBadge severity={elder.highest_open_severity} />
                         ) : (
-                          <strong style={{ color: "var(--ok)" }}>All clear</strong>
+                          <span className="status-pill-good">
+                            <CheckCircle2 size={12} aria-hidden="true" />
+                            Doing Well
+                          </span>
                         )}
                       </div>
                     </div>
                   </div>
 
+                  <div className="elder-summary-box">
+                    <div className="elder-summary-heading">Care Summary</div>
+                    <div className="elder-summary-cols">
+                      <div className="elder-summary-stat">
+                        <div className="elder-summary-stat-label">
+                          <Clock size={13} className="elder-stat-icon-muted" aria-hidden="true" />
+                          <span>Open Alerts</span>
+                        </div>
+                        <div className="elder-summary-stat-value">
+                          <strong
+                            style={{
+                              color: elder.open_anomaly_count > 0 ? "var(--high)" : "var(--text)",
+                            }}
+                          >
+                            {elder.open_anomaly_count}
+                          </strong>
+                          <span className="elder-summary-stat-sub">
+                            {elder.open_anomaly_count === 0 ? "(All clear)" : "(Pending)"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="elder-summary-stat">
+                        <div className="elder-summary-stat-label">
+                          <CheckCircle2 size={13} className="elder-stat-icon-ok" aria-hidden="true" />
+                          <span>Care Status</span>
+                        </div>
+                        <div className="elder-summary-stat-value">
+                          <strong>{elder.is_assigned ? "Assigned" : allowAssignment ? "Open" : "Enrolled"}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="elder-meta-list">
+                    <div className="elder-meta-row">
+                      <span className="elder-meta-label">Last Check-in</span>
+                      <span className="elder-meta-val">
+                        {formatFriendlyDateTime(elder.last_checkin, "No check-ins yet")}
+                      </span>
+                    </div>
+                    <div className="elder-meta-row">
+                      <span className="elder-meta-label">Contact</span>
+                      <span className="elder-meta-val">
+                        {elder.contact_number || "Not listed"}
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="elder-card-footer">
+                    {elder.contact_number && (
+                      <a
+                        className="elder-call-icon-btn"
+                        href={`tel:${elder.contact_number}`}
+                        aria-label={`Call ${elder.full_name}`}
+                        title={`Call ${elder.contact_number}`}
+                      >
+                        <Phone size={16} aria-hidden="true" />
+                      </a>
+                    )}
                     {elder.is_assigned || !allowAssignment ? (
-                      <button type="button" onClick={() => onSelectElder(elder.user_id)}>
+                      <button
+                        type="button"
+                        className="elder-primary-cta"
+                        onClick={() => onSelectElder(elder.user_id)}
+                      >
+                        <HeartPulse size={15} aria-hidden="true" />
                         {allowAssignment ? "Open Care Profile" : "View Profile"}
                       </button>
                     ) : (
                       <button
                         type="button"
-                        className="secondary"
+                        className="secondary elder-primary-cta"
                         disabled={assigningId === elder.user_id}
                         onClick={() => handleAssign(elder.user_id)}
                       >
@@ -945,17 +1020,17 @@ export function ElderProfileCardsView({
                       </button>
                     )}
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
 
           <PaginationBar
-            page={data.page}
-            totalPages={data.total_pages || 1}
-            totalItems={data.total}
-            startItem={data.total === 0 ? 0 : (data.page - 1) * limit + 1}
-            endItem={Math.min(data.page * limit, data.total)}
+            page={currentPage}
+            totalPages={totalPages}
+            totalItems={totalItems}
+            startItem={startItem}
+            endItem={endItem}
             isLoading={isLoading}
             onPageChange={setPage}
             ariaLabel="Senior directory pagination"
@@ -966,7 +1041,7 @@ export function ElderProfileCardsView({
   );
 }
 
-export function AccessManagement({ token }: { token: string }) {
+export function AccessManagement({ token, searchQuery = "" }: { token: string; searchQuery?: string }) {
   const [assignForm, setAssignForm] = useState({ elder_user_id: "" });
   const [grantForm, setGrantForm] = useState({
     elder_user_id: "",
@@ -1055,30 +1130,79 @@ export function AccessManagement({ token }: { token: string }) {
     }
   }
 
-  const paginatedMembers = paginateItems(members, membersPage, 6);
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const filteredMembers = trimmedQuery
+    ? members.filter((m) =>
+        [m.full_name, m.relationship, m.email].join(" ").toLowerCase().includes(trimmedQuery)
+      )
+    : members;
+
+  useEffect(() => {
+    setMembersPage(1);
+  }, [trimmedQuery]);
+
+  const paginatedMembers = paginateItems(filteredMembers, membersPage, 6);
+
+  const activeMembersCount = members.filter((m) => m.is_active).length;
 
   return (
-    <div>
+    <div className="access-page-stack">
+      {error && <div className="error-banner" style={{ marginBottom: 0 }}>{error}</div>}
+      {success && <div className="checkin-success-banner" style={{ marginTop: 0 }}>{success}</div>}
+
       <div className="management-grid">
-        <div className="card">
-          <h2>Caregiver Assignment Policy</h2>
-          <p className="muted">
-            To protect senior privacy, new caregiver-to-senior pairings are assigned by an administrator.
-          </p>
-          <div className="empty-state" style={{ padding: "22px 18px", textAlign: "left" }}>
-            <strong style={{ color: "var(--text)", display: "block", marginBottom: 6 }}>
-              Assigned Seniors Only
-            </strong>
-            <span className="muted">
-              You can manage family viewer invitations here for the seniors currently assigned to your care. Contact your coordinator if a senior needs to be added to your roster.
-            </span>
+        <div className="card access-policy-card" style={{ marginBottom: 0 }}>
+          <div>
+            <h2>Caregiver Assignment Policy</h2>
+            <p className="muted" style={{ marginBottom: 16 }}>
+              To protect senior privacy, new caregiver-to-senior pairings are assigned by an administrator.
+            </p>
+            <div className="access-policy-callout">
+              <div className="admin-mini-avatar" aria-hidden="true">
+                <UserCheck size={16} />
+              </div>
+              <div>
+                <strong style={{ color: "var(--text)", fontSize: 14, display: "block", marginBottom: 4 }}>
+                  Assigned Seniors Only
+                </strong>
+                <span className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>
+                  You can manage family viewer invitations here for the seniors currently assigned to your care. Contact your coordinator if a senior needs to be added to your roster.
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="elder-summary-box">
+            <div className="elder-summary-heading">Access Overview</div>
+            <div className="elder-summary-cols">
+              <div className="elder-summary-stat">
+                <div className="elder-summary-stat-label">
+                  <Users size={13} className="elder-stat-icon-muted" aria-hidden="true" />
+                  <span>Family Viewers</span>
+                </div>
+                <div className="elder-summary-stat-value">
+                  <strong>{activeMembersCount}</strong>
+                  <span className="elder-summary-stat-sub">(Active)</span>
+                </div>
+              </div>
+              <div className="elder-summary-stat">
+                <div className="elder-summary-stat-label">
+                  <CheckCircle2 size={13} className="elder-stat-icon-ok" aria-hidden="true" />
+                  <span>Roster Seniors</span>
+                </div>
+                <div className="elder-summary-stat-value">
+                  <strong>{eldersList.length}</strong>
+                  <span className="elder-summary-stat-sub">(Available)</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" style={{ marginBottom: 0 }}>
           <h2>Invite a family member</h2>
           <p className="muted">Create a simple read-only login for a family member to check on their loved one.</p>
-          <form className="stack" onSubmit={grant}>
+          <form className="stack access-invite-form" onSubmit={grant}>
             <div>
               <label htmlFor="grant-elder-id">Senior</label>
               <select
@@ -1098,68 +1222,87 @@ export function AccessManagement({ token }: { token: string }) {
                 ))}
               </select>
             </div>
-            <div>
-              <label htmlFor="grant-name">Family member's full name</label>
-              <input
-                id="grant-name"
-                required
-                aria-label="Family member's full name"
-                value={grantForm.full_name}
-                onChange={(e) => setGrantForm({ ...grantForm, full_name: e.target.value })}
-                placeholder="e.g. Eleanor Vance"
-              />
+            <div className="access-form-two-col">
+              <div>
+                <label htmlFor="grant-name">Family member's full name</label>
+                <input
+                  id="grant-name"
+                  required
+                  aria-label="Family member's full name"
+                  value={grantForm.full_name}
+                  onChange={(e) => setGrantForm({ ...grantForm, full_name: e.target.value })}
+                  placeholder="e.g. Eleanor Vance"
+                />
+              </div>
+              <div>
+                <label htmlFor="grant-rel">Relationship to elder</label>
+                <input
+                  id="grant-rel"
+                  aria-label="Relationship to elder"
+                  value={grantForm.relationship}
+                  onChange={(e) => setGrantForm({ ...grantForm, relationship: e.target.value })}
+                  placeholder="e.g. daughter, spouse"
+                />
+              </div>
             </div>
-            <div>
-              <label htmlFor="grant-rel">Relationship to elder</label>
-              <input
-                id="grant-rel"
-                aria-label="Relationship to elder"
-                value={grantForm.relationship}
-                onChange={(e) => setGrantForm({ ...grantForm, relationship: e.target.value })}
-                placeholder="e.g. daughter, spouse"
-              />
+            <div className="access-form-two-col">
+              <div>
+                <label htmlFor="grant-email">Email (login)</label>
+                <input
+                  id="grant-email"
+                  type="email"
+                  required
+                  aria-label="Email (login)"
+                  value={grantForm.email}
+                  onChange={(e) => setGrantForm({ ...grantForm, email: e.target.value })}
+                  placeholder="family@example.com"
+                />
+              </div>
+              <div>
+                <label htmlFor="grant-pw">Password (min 8 characters)</label>
+                <input
+                  id="grant-pw"
+                  type="password"
+                  required
+                  minLength={8}
+                  aria-label="Password (min 8 characters)"
+                  value={grantForm.password}
+                  onChange={(e) => setGrantForm({ ...grantForm, password: e.target.value })}
+                  placeholder="Create a password"
+                />
+              </div>
             </div>
-            <div>
-              <label htmlFor="grant-email">Email (login)</label>
-              <input
-                id="grant-email"
-                type="email"
-                required
-                aria-label="Email (login)"
-                value={grantForm.email}
-                onChange={(e) => setGrantForm({ ...grantForm, email: e.target.value })}
-                placeholder="family@example.com"
-              />
+            <div className="access-form-submit-row">
+              <button type="submit" disabled={granting}>
+                {granting ? "Granting…" : "Grant access"}
+              </button>
             </div>
-            <div>
-              <label htmlFor="grant-pw">Password (min 8 characters)</label>
-              <input
-                id="grant-pw"
-                type="password"
-                required
-                minLength={8}
-                aria-label="Password (min 8 characters)"
-                value={grantForm.password}
-                onChange={(e) => setGrantForm({ ...grantForm, password: e.target.value })}
-                placeholder="Create a password"
-              />
-            </div>
-            <button type="submit" disabled={granting}>
-              {granting ? "Granting…" : "Grant access"}
-            </button>
           </form>
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 20 }}>
-        <h2>Family members you've granted access</h2>
-        <p className="muted">People who can currently view simple status updates for their loved one.</p>
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="spread" style={{ marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <h2 style={{ marginBottom: 4 }}>Family members you've granted access</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              People who can currently view simple status updates for their loved one.
+            </p>
+          </div>
+          {!isLoading && members.length > 0 && (
+            <span className="triage-shelf-count">
+              {filteredMembers.length} {filteredMembers.length === 1 ? "member" : "members"}
+            </span>
+          )}
+        </div>
         {isLoading ? (
           <LoadingSpinner label="Loading family members…" />
         ) : members.length === 0 ? (
           <div className="empty-state">
             You haven't granted family access yet. Family members can be added with the form above.
           </div>
+        ) : filteredMembers.length === 0 ? (
+          <div className="empty-state">No family members match your search.</div>
         ) : (
           <>
             <div className="table-scroll responsive-cards" tabIndex={0} role="region" aria-label="Family members with access">
@@ -1170,33 +1313,59 @@ export function AccessManagement({ token }: { token: string }) {
                     <th>Relationship</th>
                     <th>Email</th>
                     <th>Status</th>
-                    <th></th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedMembers.pageItems.map((m) => (
-                    <tr key={m.id}>
-                      <td data-label="Name">
-                        <strong>{m.full_name}</strong>
-                      </td>
-                      <td data-label="Relationship" className="muted">{m.relationship || "Family"}</td>
-                      <td data-label="Email" className="muted">{m.email}</td>
-                      <td data-label="Status">
-                        {m.is_active ? (
-                          <span className="status-pill-good">Active</span>
-                        ) : (
-                          <span className="muted">Removed</span>
-                        )}
-                      </td>
-                      <td className="table-actions-cell" style={{ textAlign: "right" }}>
-                        {m.is_active && (
-                          <button className="secondary" onClick={() => revoke(m.id)}>
-                            Revoke
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {paginatedMembers.pageItems.map((m) => {
+                    const initials =
+                      (m.full_name || "F")
+                        .split(" ")
+                        .map((p: string) => p[0])
+                        .join("")
+                        .substring(0, 2)
+                        .toUpperCase() || "F";
+                    return (
+                      <tr key={m.id}>
+                        <td data-label="Name">
+                          <div className="table-person-cell">
+                            <span className="admin-mini-avatar" aria-hidden="true">
+                              {initials}
+                            </span>
+                            <strong>{m.full_name}</strong>
+                          </div>
+                        </td>
+                        <td data-label="Relationship">
+                          <span className="role-badge">{m.relationship || "Family"}</span>
+                        </td>
+                        <td data-label="Email" className="muted">{m.email}</td>
+                        <td data-label="Status">
+                          {m.is_active ? (
+                            <span className="status-pill-good">
+                              <CheckCircle2 size={12} aria-hidden="true" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="severity low">
+                              <span className="severity-dot" aria-hidden="true" />
+                              Removed
+                            </span>
+                          )}
+                        </td>
+                        <td className="table-actions-cell" style={{ textAlign: "right" }}>
+                          {m.is_active && (
+                            <button
+                              type="button"
+                              className="secondary btn-compact"
+                              onClick={() => revoke(m.id)}
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1212,9 +1381,6 @@ export function AccessManagement({ token }: { token: string }) {
           </>
         )}
       </div>
-
-      {error && <div className="error">{error}</div>}
-      {success && <div className="success">{success}</div>}
     </div>
   );
 }
@@ -1235,15 +1401,30 @@ export default function CaregiverDashboard() {
   const [isLoadingTriage, setIsLoadingTriage] = useState(true);
   const [isLoadingNotifs, setIsLoadingNotifs] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [topbarQuery, setTopbarQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!mobileOpen) return;
+    if (!mobileOpen && !searchOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileOpen(false);
+      if (e.key === "Escape") {
+        if (searchOpen) setSearchOpen(false);
+        else if (mobileOpen) setMobileOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (searchOpen && searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [mobileOpen, searchOpen]);
 
   async function loadTriage() {
     try {
@@ -1320,15 +1501,25 @@ export default function CaregiverDashboard() {
   const steadyTriageCount = Math.max(0, triage.length - urgentTriageItems.length);
   const totalOpenAlerts = triage.reduce((sum, t) => sum + Number(t.open_anomaly_count || 0), 0);
 
-  const filteredTriage = triageQuery.trim()
-    ? triage.filter((t) => t.full_name?.toLowerCase().includes(triageQuery.trim().toLowerCase()))
-    : triage;
+  const trimmedTopbarQuery = topbarQuery.trim().toLowerCase();
+  const combinedTriageQuery = triageQuery.trim().toLowerCase();
+  const filteredTriage = triage.filter((t) => {
+    const name = (t.full_name || "").toLowerCase();
+    const matchesTopbar = !trimmedTopbarQuery || name.includes(trimmedTopbarQuery);
+    const matchesTable = !combinedTriageQuery || name.includes(combinedTriageQuery);
+    return matchesTopbar && matchesTable;
+  });
 
   const filteredNotifications = notifications.filter((n) => {
-    if (notifFilter === "pending") return !n.AcknowledgedAt;
-    if (notifFilter === "ack") return Boolean(n.AcknowledgedAt);
+    if (notifFilter === "pending" && n.AcknowledgedAt) return false;
+    if (notifFilter === "ack" && !n.AcknowledgedAt) return false;
+    if (trimmedTopbarQuery && !(n.Message || "").toLowerCase().includes(trimmedTopbarQuery)) return false;
     return true;
   });
+
+  const topbarSeniorMatches = trimmedTopbarQuery
+    ? triage.filter((t) => (t.full_name || "").toLowerCase().includes(trimmedTopbarQuery)).slice(0, 6)
+    : [];
 
   const paginatedTriage = paginateItems(filteredTriage, triagePage, 8);
   const paginatedNotifications = paginateItems(filteredNotifications, notifPage, 10);
@@ -1448,22 +1639,76 @@ export default function CaregiverDashboard() {
                   ? "Notifications & Alerts"
                   : "Family & Access Management"}
               </h1>
-              <p className="workspace-subtitle">
-                {selectedUser
-                  ? "Review recent mood, activity patterns, and care notes"
-                  : tab === "triage"
-                  ? "Seniors who need attention appear at the top"
-                  : tab === "notifications"
-                  ? "Recent check-in alerts and care updates"
-                  : "Invite family members and manage their read-only access"}
-              </p>
             </div>
           </div>
+          <div className="topbar-search" role="search" ref={searchRef}>
+            <div className="input-icon-wrapper">
+              <span className="input-icon-prefix">
+                <Search size={15} aria-hidden="true" />
+              </span>
+              <input
+                type="search"
+                className="input-with-prefix topbar-search-input"
+                value={topbarQuery}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setTopbarQuery(e.target.value);
+                  setTriagePage(1);
+                  setNotifPage(1);
+                  setSearchOpen(true);
+                }}
+                placeholder="Search seniors, alerts…"
+                aria-label="Search seniors and alerts"
+              />
+              {topbarQuery && (
+                <button
+                  type="button"
+                  className="topbar-search-clear"
+                  onClick={() => {
+                    setTopbarQuery("");
+                    setTriagePage(1);
+                    setNotifPage(1);
+                    setSearchOpen(false);
+                  }}
+                  aria-label="Clear search"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {searchOpen && trimmedTopbarQuery && (
+              <div className="topbar-search-dropdown" role="listbox" aria-label="Matching seniors">
+                {topbarSeniorMatches.length > 0 ? (
+                  <>
+                    <div className="topbar-search-section-label">Assigned Seniors</div>
+                    {topbarSeniorMatches.map((item) => (
+                      <button
+                        key={item.user_id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className="topbar-search-option"
+                        onClick={() => {
+                          setSelectedUser(item.user_id);
+                          setSearchOpen(false);
+                        }}
+                      >
+                        <span>{item.full_name}</span>
+                        <span className="topbar-search-option-meta">
+                          {item.open_anomaly_count > 0
+                            ? formatCountInWords(item.open_anomaly_count, "alert")
+                            : "Doing well"}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  <div className="topbar-search-empty">No matching seniors found</div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="topbar-actions">
-            <span className="live-status-chip">
-              <span className="live-dot" aria-hidden="true" />
-              Live updates active
-            </span>
             <button
               type="button"
               className="secondary btn-compact"
@@ -1586,47 +1831,50 @@ export default function CaregiverDashboard() {
                     </div>
                   </div>
 
-                  {/* Top Urgent Alert Shelf */}
+                  {/* Priority Attention Queue */}
                   {urgentTriageItems.length > 0 && (
-                    <div className="triage-alert-shelf">
+                    <section className="triage-alert-shelf" aria-label="Needs attention">
                       <div className="triage-shelf-header">
                         <div className="triage-shelf-title">
-                          <ShieldAlert size={18} color="var(--high)" aria-hidden="true" />
-                          <span>Needs Attention Today</span>
-                          <span className="severity high" style={{ fontSize: 11.5 }}>
-                            {formatCountInWords(urgentTriageItems.length, "senior")}
-                          </span>
+                          <span className="triage-title-dot" aria-hidden="true" />
+                          <span>Needs Attention</span>
                         </div>
+                        <span className="triage-shelf-count">
+                          {urgentTriageItems.length} {urgentTriageItems.length === 1 ? "senior" : "seniors"}
+                        </span>
                       </div>
-                      <div className="triage-shelf-grid">
+                      <div className="triage-shelf-list">
                         {urgentTriageItems.map((item) => (
-                          <div className="triage-shelf-card" key={item.user_id}>
-                            <div style={{ minWidth: 0, flex: "1 1 160px" }}>
-                              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                                <strong style={{ fontSize: 14.5, color: "var(--text)" }}>{item.full_name}</strong>
-                                {item.highest_open_severity && (
-                                  <SeverityBadge severity={item.highest_open_severity} />
-                                )}
-                              </div>
-                              <div style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 600, marginTop: 4 }}>
-                                {formatCountInWords(item.open_anomaly_count, "update")} to review ·{" "}
-                                <span className="muted" style={{ fontWeight: 500, fontSize: 12.5 }}>
-                                  Last check-in: {formatFriendlyDateTime(item.last_checkin, "None yet")}
-                                </span>
-                              </div>
+                          <div className="triage-shelf-row" key={item.user_id}>
+                            <div className="triage-row-person">
+                              <strong>{item.full_name}</strong>
                             </div>
-                            <button
-                              type="button"
-                              className="btn-compact"
-                              onClick={() => setSelectedUser(item.user_id)}
-                              style={{ flexShrink: 0 }}
-                            >
-                              Review
-                            </button>
+                            <div className="triage-row-meta">
+                              <span>
+                                {item.open_anomaly_count} {item.open_anomaly_count === 1 ? "open update" : "open updates"}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>Last check-in {formatFriendlyDateTime(item.last_checkin, "None yet")}</span>
+                            </div>
+                            <div className="triage-row-severity">
+                              {item.highest_open_severity && (
+                                <SeverityBadge severity={item.highest_open_severity} />
+                              )}
+                            </div>
+                            <div className="triage-row-action">
+                              <button
+                                type="button"
+                                className="secondary btn-compact triage-review-btn"
+                                onClick={() => setSelectedUser(item.user_id)}
+                              >
+                                Review
+                                <ArrowRight size={13} aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
-                    </div>
+                    </section>
                   )}
 
                   {/* View Mode Toggle Bar */}
@@ -1655,6 +1903,7 @@ export default function CaregiverDashboard() {
                   {viewMode === "cards" ? (
                     <ElderProfileCardsView
                       token={session.token}
+                      searchQuery={topbarQuery}
                       onSelectElder={(id) => setSelectedUser(id)}
                       onAssignElder={() => loadTriage()}
                     />
@@ -1849,7 +2098,7 @@ export default function CaregiverDashboard() {
                 </div>
               )}
 
-              {tab === "access" && <AccessManagement token={session.token} />}
+              {tab === "access" && <AccessManagement token={session.token} searchQuery={topbarQuery} />}
             </>
           )}
         </div>
